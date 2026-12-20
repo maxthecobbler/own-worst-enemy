@@ -45,6 +45,7 @@
   .alt, .faster { border: 1px solid var(--soft); background: rgb(8 11 18 / .6); border-radius: 10px; padding: 13px 22px; margin-left: 8px; } .faster { display: none; margin: 0; padding: 9px 16px; border-color: var(--gold); } .slow .faster { display: inline-block; }
   #card { display: flex; gap: 16px; width: min(440px, 100%); margin: 0 auto 20px; padding: 14px; background: #ece5d3; color: #1d1811; border-radius: 10px; text-align: left; transform: rotate(-1.5deg); box-shadow: 0 16px 50px #000; } #cFace { width: 120px; height: 140px; border-radius: 4px; background: #11151d; flex: none; } #card > div { flex: 1; min-width: 0; display: flex; flex-direction: column; } .cTop { font-weight: 700; color: #a3261c; } #cRoute { width: 100%; flex: 1; min-height: 0; max-height: 84px; object-fit: contain; } #cNote { font-size: .88rem; line-height: 1.3; }
   .fs .out, .full .fs .in { display: none; } .full .fs .out { display: inline; } .fsWide { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--soft); background: rgb(8 11 18 / .6); border-radius: 10px; padding: 8px 16px; } .fsWide svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #clock { display: block; font-size: 1.25rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; } #clock.low { color: #ff6a5c; } #acts .ib span { white-space: nowrap; font-variant-numeric: tabular-nums; }
   #tip { font-weight: 700; } #floor { font-weight: 600; } #iMap { font-weight: 600; color: var(--gold); }
   @media (max-width: 640px) { #how { grid-template-columns: 1fr; gap: 12px; } }
   @media (max-height: 800px) { #photo { max-width: 330px; } #over .go { margin-top: 14px; } .ov { padding: 14px 20px; } }
@@ -57,7 +58,7 @@
 <canvas id="view" aria-label="First-person view of the museum"></canvas>
 <svg id="arc" viewBox="0 0 200 200" aria-hidden="true"><path d="M70 12 A93 93 0 0 1 130 12"/></svg>
 <div class="hud" id="stats"><div id="night"></div><div id="floor"></div><div id="score"></div></div>
-<div class="hud" id="top"><canvas id="compass" aria-hidden="true"></canvas><div id="where"><span id="dist"></span><span id="what"></span></div></div>
+<div class="hud" id="top"><canvas id="compass" aria-hidden="true"></canvas><div id="where"><span id="dist"></span><span id="what"></span><span id="clock" role="timer"></span></div></div>
 <div class="hud" id="btns">
   <button class="ib" id="mute" type="button" aria-label="Mute sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="x" d="M3 3l18 18"/></svg></button>
   <button class="ib fs" type="button" aria-label="Full screen" hidden><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
@@ -66,7 +67,7 @@
 <div class="hud" id="acts">
   <button class="ib" id="goggles" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 9l2-2h16l2 2M2 9v5a3.5 3.5 0 0 0 7 0l1.5-2h3l1.5 2a3.5 3.5 0 0 0 7 0V9"/></svg><span id="gogText">Goggles</span><kbd>Q</kbd></button>
   <button class="ib" id="torch" type="button"><svg viewBox="0 0 24 24"><path d="M3 10h9l4-3v10l-4-3H3zM19 8l2.5-1.5M19.5 12H22M19 16l2.5 1.5"/><path class="x" d="M3 3l18 18"/></svg>Light<kbd>F</kbd></button>
-  <button class="ib" id="smoke" type="button"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/></svg>Smoke<kbd>Space</kbd></button>
+  <button class="ib" id="smoke" type="button"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/></svg><span id="smokeText">Smoke</span><kbd>Space</kbd></button>
 </div>
 <div class="hud" id="caption" role="status"></div>
 <div class="hud" id="hint"></div>
@@ -78,8 +79,8 @@
   <p class="lead">Rob the museum every night. Every guard is you, from a night before.</p>
   <button class="go" id="start" type="button">Break in</button>
   <ol id="how">
-    <li><svg viewBox="0 0 24 24"><path d="M12 3l7 17-7-4-7 4z"/></svg><span><b>Find it.</b> Follow the gold arrow to the treasure.</span></li>
-    <li><svg viewBox="0 0 24 24"><path d="M5 21V3h10v18M15 12h7M19 9l3 3-3 3M11.5 12v.1"/></svg><span><b>Get out.</b> Follow the green arrow to the exit.</span></li>
+    <li><svg viewBox="0 0 24 24"><path d="M12 3l7 17-7-4-7 4z"/></svg><span><b>Find it.</b> Follow the gold arrow to the treasure. You have 2 minutes.</span></li>
+    <li><svg viewBox="0 0 24 24"><path d="M5 21V3h10v18M15 12h7M19 9l3 3-3 3M11.5 12v.1"/></svg><span><b>Get out.</b> Follow the green arrow to the exit. You have 1 minute.</span></li>
     <li><svg viewBox="0 0 24 24"><path d="M5 8.5C8 5 16 5 19 8.5l-1.5 2.5h-11zM8 11v3a4 4 0 0 0 8 0v-3M4 22c1-4 15-4 16 0"/></svg><span><b>Meet yourself.</b> Next night, a guard walks the way you walked.</span></li>
   </ol>
   <div class="slot"></div>

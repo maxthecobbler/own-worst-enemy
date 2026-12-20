@@ -13,6 +13,7 @@ const LOOT = [['rubber_duck_toy', 'The Rubber Duck of Destiny', .30], ['garden_g
   ['fishermans_hat', "Grandpa's Lucky Hat", .36], ['WetFloorSign_01', 'The Ancient Wet Floor Sign', .48], ['Ukulele_01', "The World's Saddest Ukulele", .52], ['baseball_01', 'A Ball Nobody Caught', .15], ['yellow_onion', 'The Onion That Made a King Cry', .18]];
 const MUTTER = ["I'd never go that way.", 'This hat is too big.', 'This route feels familiar.', 'Who hired me? Oh. Me.', 'I know how I think.', 'Past me was sloppy.', 'Nothing gets past me. Except me.', 'My feet remember this.', 'Stripes were so last night.', 'Did that painting just look at me?'];
 const JOKES = ["The museum's new guard looks oddly familiar.", 'They hired the only applicant. It was you.', 'Your references were excellent. You wrote them.', 'The new guard knows all your tricks.', 'You should have read that job contract.', 'Another night, another you.'];
+const LATE = ['Thief Runs Out of Time', 'Museum Alarm Wins Again', 'Burglar Late for Own Burglary'];
 const HEADS = ['Local Thief Arrests Self', 'Burglar Outsmarted by Burglar', '“I Saw Me Coming,” Says Guard', 'Guard and Thief Share Birthday, Face', 'Thief Caught Red-Handed by Own Hands', 'Suspect Looks “Very Handsome,” Says Identical Guard'];
 
 const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [] };
@@ -25,7 +26,7 @@ const opts = { scares: store.get('scares', '1') === '1', bright: Number(store.ge
 const cam = { x: 0, y: 0, z: 0, l: 0 }; // Where the camera stands, for the rules: floor and height of its feet
 let renderer, scene, camera, post, torch, bounce, hemi, exitLight, lootLight, viewTorch, dust, smokeTex, ratio = 1, lootObj, pedestal;
 const pool = []; // Real lights shared by the nearest guards
-const CAM_H = 1.64;
+const CAM_H = 1.64, USES = 3, SMOKE_REST = 3, GOGGLES_REST = 5; // Gadgets: uses a night, and seconds before the next use
 function cookie() { // The uneven ring pattern of a real flashlight
   const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'), g = x.createRadialGradient(256, 256, 0, 256, 256, 250);
   for (const [s, v] of [[0, 255], [.14, 250], [.25, 212], [.32, 218], [.42, 168], [.6, 142], [.78, 118], [.87, 126], [.94, 50], [1, 0]]) g.addColorStop(s, `rgb(${v},${v},${v})`);
@@ -205,7 +206,7 @@ function nextMap() {
 }
 function startNight() {
   const n = S.buildNight(G.guards, G.night);
-  Object.assign(G, { mode: 'intro', timer: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, introLen: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, looked: 0, walked: 0, ran: 0, clock: 0, why: '', ent: n.ent, exit: n.exit, tre: n.tre, beatable: !!n.ok, has: false, smoke: true, goggles: G.night >= 3, reveal: 0, meter: 0, grace: S.GRACE, seenBy: null, caughtBy: null, grabbed: false, nextTalk: 6, caption: 0, clouds: G.clouds, pulse: 0, shock: 0, torch: true });
+  Object.assign(G, { mode: 'intro', timer: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, introLen: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, looked: 0, walked: 0, ran: 0, clock: 0, why: '', ent: n.ent, exit: n.exit, tre: n.tre, beatable: !!n.ok, has: false, left: S.FIND_TIME, smoke: USES, smokeRest: 0, goggles: G.night >= 3 ? USES : 0, gogRest: 0, reveal: 0, meter: 0, grace: S.GRACE, seenBy: null, caughtBy: null, grabbed: false, nextTalk: 6, caption: 0, clouds: G.clouds, pulse: 0, shock: 0, torch: true });
   G.loot = LOOT[G.order[(G.night - 1) % LOOT.length]];
   const p = G.p; Object.assign(p, { x: mid(n.ent[0]), y: n.ent[4] * P, z: mid(n.ent[1]), l: n.ent[4], pitch: 0, walk: 0, speed: 0 }); p.yaw = Math.atan2(n.ent[2], n.ent[3]); // Back to the door
   G.rec = [here()]; G.grabAt = 0; stairsTo = null;
@@ -216,7 +217,7 @@ function startNight() {
   for (const g of G.guards) if (!g.body) addBody(g);
   G.active = G.guards; world.setExit(n.exit, false);
   $('iMap').hidden = G.night > 1; $('iMap').textContent = `${S.MAP.name}, ${S.LEVELS} ${S.LEVELS === 1 ? 'floor' : 'floors'}`; $('iNight').textContent = 'Night ' + G.night; $('iName').textContent = G.loot[1];
-  $('iJoke').textContent = G.night === 1 ? 'No guards yet. Remember how you get out: tomorrow, a guard will walk the same way.' : G.night === 2 ? 'The museum hired a guard. It is you, from last night.' : G.night === 3 ? 'New gadget: guard goggles. They show every guard, even through walls.' : pick(JOKES);
+  $('iJoke').textContent = G.night === 1 ? 'No guards yet, but the alarm is set: two minutes to take it, one more to get out.' : G.night === 2 ? 'The museum hired a guard. It is you, from last night.' : G.night === 3 ? 'New gadget: guard goggles. They show every guard, even through walls.' : pick(JOKES);
   hireCard(G.night > 1); say(''); show('intro'); hud(); if (G.night > 1) A.door();
 }
 let built = true, opening = false; // Whether the map on show is fresh: the one behind the title screen is used for the first run
@@ -244,11 +245,14 @@ function caught(g, why) {
   Object.assign(G, { why, mode: 'caught', timer: opts.scares ? 2.2 : 1.7, caughtBy: g, seenBy: g, meter: 1, reveal: 0, grabbed: false, photo: false });
   G.turn = Math.atan2(-(g.x - G.p.x), -(g.z - G.p.z)); if (!opts.scares) A.sting(true); hud(); say('');
 }
+function timeUp() { // The alarm goes off and the doors lock
+  Object.assign(G, { why: 'time', mode: 'caught', timer: 1.7, caughtBy: null, seenBy: null, meter: 0, reveal: 0, grabbed: false, photo: false }); A.sting(true); hud(); say('');
+}
 function over() {
   G.mode = 'over'; if (document.pointerLockElement) document.exitPointerLock();
-  $('headline').textContent = pick(HEADS);
-  $('story').textContent = `The thief was caught on night ${G.night} by the guard from night ${G.caughtBy.night}, ${G.why === 'touch' ? 'after walking right into them' : 'after standing in their flashlight beam'}. “I just had a feeling,” says the guard.`;
-  $('tip').textContent = 'Tip: ' + (G.why === 'touch' ? (G.torch ? 'listen for footsteps, and let the guard walk past before you move.' : 'with your light off, listen for footsteps. They get louder as a guard comes closer.') : G.smoke ? (touch ? 'tap Smoke when a light hits you. It blinds every guard nearby.' : 'press Space when a light hits you. The smoke blinds every guard nearby.') : G.goggles ? (touch ? 'tap Goggles to see every guard through the walls.' : 'press Q to see every guard through the walls.') : G.torch ? (touch ? 'turn your light off near guards. They notice you from much closer.' : 'press F near guards. With your light off, they have to be much closer to see you.') : 'step behind a wall or column corner as soon as the red mark appears.');
+  const late = G.why === 'time'; $('headline').textContent = late ? pick(LATE) : pick(HEADS);
+  $('story').textContent = late ? `The alarm went off on night ${G.night} ${G.has ? 'with the treasure already in the bag. The thief was still looking for the door' : 'before the thief even found the treasure'}. “I thought I had ages,” says the thief.` : `The thief was caught on night ${G.night} by the guard from night ${G.caughtBy.night}, ${G.why === 'touch' ? 'after walking right into them' : 'after standing in their flashlight beam'}. “I just had a feeling,” says the guard.`;
+  $('tip').textContent = 'Tip: ' + (late ? (G.has ? 'you have one minute to get out once you take the treasure. Head straight for the green arrow.' : touch ? 'you have two minutes to reach the treasure. Push your left thumb further to run when no guards are near.' : 'you have two minutes to reach the treasure. Hold Shift to run when no guards are near.') : G.why === 'touch' ? (G.torch ? 'listen for footsteps, and let the guard walk past before you move.' : 'with your light off, listen for footsteps. They get louder as a guard comes closer.') : G.smoke && !G.smokeRest ? (touch ? 'tap Smoke when a light hits you. It blinds every guard nearby.' : 'press Space when a light hits you. The smoke blinds every guard nearby.') : G.goggles && !G.gogRest ? (touch ? 'tap Goggles to see every guard through the walls.' : 'press Q to see every guard through the walls.') : G.torch ? (touch ? 'turn your light off near guards. They notice you from much closer.' : 'press F near guards. With your light off, they have to be much closer to see you.') : 'step behind a wall or column corner as soon as the red mark appears.');
   $('haul').textContent = G.haul.length ? 'Still missing: ' + G.haul.slice(-4).join(', ') + (G.haul.length > 4 ? `, and ${G.haul.length - 4} more` : '') + '.' : 'Nothing was stolen. The museum is a little insulted.';
   $('result').textContent = `${G.score} ${G.score === 1 ? 'treasure' : 'treasures'} stolen. ${G.newBest ? 'New best!' : 'Best: ' + G.best + '.'}`;
   show('over'); $('again').disabled = true; setTimeout(() => { $('again').disabled = false; if (G.mode === 'over') $('again').focus({ preventScroll: true }); }, 500); hud();
@@ -283,14 +287,18 @@ function step() {
   }
   if (rise) { if (G.meter === 0) A.spotted(); G.meter += rise * DT; G.seenBy = by; if (G.meter >= 1) return caught(by, 'light'); }
   else { G.meter = Math.max(0, G.meter - DT * .7); if (!G.meter) G.seenBy = null; }
-  if (G.reveal > 0 && (G.reveal -= DT) <= 0) { G.reveal = 0; A.goggles(false); hud(); }
+  G.smokeRest = Math.max(0, G.smokeRest - DT); G.gogRest = Math.max(0, G.gogRest - DT);
+  if (G.reveal > 0 && (G.reveal -= DT) <= 0) { G.reveal = 0; G.gogRest = GOGGLES_REST; A.goggles(false); hud(); }
+  const was = Math.ceil(G.left); G.left -= DT; const now = Math.ceil(G.left);
+  if (G.left <= 0) return timeUp();
+  if (now !== was) { if (now === 30) say('30 seconds left!'); if (now <= 10) A.tick(null, false, now % 2 === 0); }
   if ((G.nextTalk -= DT) <= 0) { const near = G.guards.filter(g => g.stun <= 0 && g.l === p.l && S.dist(g, p) < 14); if (near.length) { const g = pick(near); say(`Guard from night ${g.night}: “${pick(MUTTER)}”`); } G.nextTalk = 9 + Math.random() * 7; }
-  if (!G.has && p.l === G.block.l && Math.hypot(p.x - G.block.x, p.z - G.block.z) < S.GRAB) { G.has = true; G.rec.push(here()); G.grabAt = G.rec.length - 1; lootObj.visible = false; world.setExit(G.exit, true); A.grab(); say('Got it: ' + G.loot[1]); hud(); }
+  if (!G.has && p.l === G.block.l && Math.hypot(p.x - G.block.x, p.z - G.block.z) < S.GRAB) { G.has = true; G.rec.push(here()); G.grabAt = G.rec.length - 1; lootObj.visible = false; world.setExit(G.exit, true); G.left = S.EXIT_TIME; A.grab(); say('Got it! One minute to get out.'); hud(); }
   if (G.has && p.l === G.exit[4] && Math.hypot(p.x - mid(G.exit[0]) - G.exit[2] * .6, p.z - mid(G.exit[1]) - G.exit[3] * .6) < 1.05) return win();
   coach();
 }
 function stepCaught() {
-  G.timer -= DT; const p = G.p, g = G.caughtBy; let d = G.turn - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, DT * 16); p.pitch += ((opts.scares ? .035 : 0) - p.pitch) * DT * 12;
+  G.timer -= DT; const p = G.p, g = G.caughtBy; if (!g) { if (G.timer <= 0) over(); return; } let d = G.turn - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, DT * 16); p.pitch += ((opts.scares ? .035 : 0) - p.pitch) * DT * 12;
   if (!G.grabbed && G.timer < (opts.scares ? 1.78 : 1.3)) { // Suddenly right in front of you
     G.grabbed = true; const a = Math.atan2(g.z - p.z, g.x - p.x), r = opts.scares ? .78 : 1.35; g.x = p.x + Math.cos(a) * r; g.z = p.z + Math.sin(a) * r; g.y = p.y; g.l = p.l; g.ang = a + Math.PI; g.moving = 0; p.yaw = G.turn; if (opts.scares) { G.shock = 1; A.sting(false); }
   }
@@ -298,11 +306,11 @@ function stepCaught() {
 }
 function begin() { if (G.mode !== 'intro') return; G.mode = 'play'; show(null); hud(); }
 function useSmoke() {
-  if (G.mode !== 'play' || !G.smoke) return; G.smoke = false; G.meter = 0; G.seenBy = null; A.smoke(); hud();
+  if (G.mode !== 'play' || !G.smoke || G.smokeRest > 0) return; G.smoke--; G.smokeRest = SMOKE_REST; G.meter = 0; G.seenBy = null; A.smoke(); hud();
   G.guards.forEach(g => { if (S.dist(g, G.p) < 9 && S.clear(g, G.p)) { g.stun = 5; A.cough({ x: g.x, y: g.y + 1.6, z: g.z }); say(`Guard from night ${g.night}: “Cough! Not my own smoke bomb!”`); } });
   for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(G.p.x, G.p.y + .4, G.p.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
 }
-function useGoggles() { if (G.mode !== 'play' || !G.goggles) return; G.goggles = false; G.reveal = 10; A.goggles(true); hud(); }
+function useGoggles() { if (G.mode !== 'play' || !G.goggles || G.reveal > 0 || G.gogRest > 0) return; G.goggles--; G.reveal = 10; A.goggles(true); hud(); }
 function toggleTorch() { if (G.mode !== 'play') return; G.torch = !G.torch; A.click(); hud(); }
 
 /* ---------- Input ---------- */
@@ -359,9 +367,17 @@ function resume() { if (G.mode !== 'pause') return; G.mode = G.was; show(G.mode 
 function say(t) { $('caption').textContent = t; $('caption').classList.toggle('on', !!t); G.caption = t ? 3.6 : 0; }
 function hud() {
   document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('floor').textContent = S.LEVELS > 1 ? `Floor ${G.p.l + 1} of ${S.LEVELS}` : ''; $('score').textContent = `Stolen ${G.score}   Best ${G.best}`;
-  $('smoke').disabled = !G.smoke; $('goggles').hidden = G.night < 3; $('goggles').disabled = !G.goggles && !(G.reveal > 0); $('goggles').classList.toggle('on', G.reveal > 0); if (!(G.reveal > 0)) $('gogText').textContent = 'Goggles'; $('torch').classList.toggle('off', !G.torch); coach();
+  $('goggles').hidden = G.night < 3; gear(); $('torch').classList.toggle('off', !G.torch); coach();
 }
 const climbHint = up => `The treasure is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark at the top.`;
+// The clock, and how many of each gadget are left or how long until the next
+const set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+function gear() {
+  const s = Math.max(0, Math.ceil(G.left || 0)), on = G.reveal > 0, left = (n, rest, name) => rest > 0 && n ? `Wait ${Math.ceil(rest)}` : `${name} ${n}`;
+  set('clock', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); $('clock').classList.toggle('low', s <= 20);
+  set('smokeText', left(G.smoke, G.smokeRest, 'Smoke')); $('smoke').disabled = !G.smoke || G.smokeRest > 0;
+  set('gogText', on ? Math.ceil(G.reveal) + ' s' : left(G.goggles, G.gogRest, 'Goggles')); $('goggles').disabled = !on && (!G.goggles || G.gogRest > 0); $('goggles').classList.toggle('on', on);
+}
 // One short instruction at a time, based on what the player has and hasn't done yet
 function goal() { return G.has ? { x: mid(G.exit[0]), y: G.exit[4] * P, z: mid(G.exit[1]), l: G.exit[4] } : G.block; }
 let stairsTo = null, stairsAt = 0; // The staircase to take next, when the goal is on another floor
@@ -381,8 +397,8 @@ function coach() {
       else if (off > 40) h = 'The gold arrow at the top points to the treasure. Turn until it is in the middle.';
       else h = 'Head for the treasure. If a wall is in the way, walk around it.';
     } else if (G.has && G.night < 4) h = up ? `The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'Follow the green arrow to the exit.';
-    else if (G.night === 2) h = G.clock < 9 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 20 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get one a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get one a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
-    else if (G.night === 3 && (G.goggles || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get one a night.' : 'Press Q for goggles that show every guard for 10 seconds. You get one a night.';
+    else if (G.night === 2) h = G.clock < 9 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 20 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get three a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get three a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
+    else if (G.night === 3 && (G.goggles === USES || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get three a night.' : 'Press Q for goggles that show every guard for 10 seconds. You get three a night.';
   }
   if (G.lastHint !== h) { G.lastHint = h; $('hint').textContent = h; }
 }
@@ -395,7 +411,7 @@ function drawRoute() {
   const g = G.guards[G.guards.length - 1], c = $('cRoute'); if (!g || $('card').hidden) return; const x = c.getContext('2d'), r = g.route, many = S.LEVELS > 1, flat = q => many ? q.z * .5 - q.y * 2.2 : q.z, xs = r.map(q => q.x), zs = r.map(flat), x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, h = Math.max(...zs) - z0, k = Math.min((c.width - 48) / (w || 1), (c.height - 48) / (h || 1)), ox = (c.width - w * k) / 2, oz = (c.height - h * k) / 2;
   const upto = Math.max(0, Math.min(1, (G.introLen - G.timer - .5) / 1.6)) * g.len, pt = q => [ox + (q.x - x0) * k, oz + (flat(q) - z0) * k]; x.clearRect(0, 0, c.width, c.height); x.lineWidth = 6; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#a3261c'; x.beginPath(); x.moveTo(...pt(r[0])); for (let i = 1; i < r.length && g.cum[i] <= upto; i++) x.lineTo(...pt(r[i])); const e = pt(S.at(g, upto)); x.lineTo(...e); x.stroke(); x.fillStyle = '#1d1811'; x.beginPath(); x.arc(...e, 9, 0, 7); x.fill();
 }
-function remark(share, secs, feet) { return share > .6 ? `Ran almost everywhere. Please don't run in the museum.` : G.grabAt < 2 ? 'Very direct.' : secs > 90 ? `Took ${Math.round(secs / 60 * 2) / 2} minutes. Thorough, or lost.` : !G.smoke ? 'Set off one smoke bomb. Says it was the toast.' : G.torch ? `Walks ${feet} ft a shift and never looks behind.` : 'Works in the dark. Saves on electricity.'; }
+function remark(share, secs, feet) { return share > .6 ? `Ran almost everywhere. Please don't run in the museum.` : G.grabAt < 2 ? 'Very direct.' : secs > 90 ? `Took ${Math.round(secs / 60 * 2) / 2} minutes. Thorough, or lost.` : G.smoke < USES ? `Set off ${USES - G.smoke === 1 ? 'a smoke bomb' : USES - G.smoke + ' smoke bombs'}. Says it was the toast.` : G.torch ? `Walks ${feet} ft a shift and never looks behind.` : 'Works in the dark. Saves on electricity.'; }
 const cctx = $('compass').getContext('2d');
 function drawCompass() {
   const c = $('compass'), w = c.clientWidth, h = c.clientHeight, k = Math.min(2, devicePixelRatio || 1); if (!w) return; if (c.width !== Math.round(w * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
@@ -459,7 +475,7 @@ function frameWorld(dt) {
   viewTorch.position.set(.17 + Math.sin(p.walk * Math.PI) * .006, -.15 + Math.abs(Math.cos(p.walk * Math.PI)) * .006, -.34); viewTorch.rotation.set(.07, Math.PI + .09, 0);
   if (G.grabbed) { bounce.position.copy(camera.position); bounce.position.y -= .35; bounce.intensity = .9; }
   const rv = G.reveal > 0 ? Math.min(1, G.reveal) * Math.min(1, (10 - G.reveal) * 4 + .05) : 0; xray.uniforms.power.value = rv; post.look.scan.value = rv;
-  if (G.reveal > 0) { const t = Math.ceil(G.reveal) + ' s'; if ($('gogText').textContent !== t) $('gogText').textContent = t; }
+  if (G.mode === 'play') gear();
   // Guards
   for (const g of G.active || []) drawGuard(g, G.mode === 'pause' ? 0 : dt, G.mode === 'caught' && G.grabbed && g === G.caughtBy);
   if (G.active) assignLights();
@@ -483,7 +499,7 @@ function frameWorld(dt) {
   // Which way the light on you is coming from
   const arc = $('arc'); if (G.seenBy && G.mode === 'play' && G.meter > 0) { const g = G.seenBy, rel = S.bearing(g.x - p.x, g.z - p.z) + p.yaw * 180 / Math.PI; arc.style.opacity = Math.min(1, .35 + G.meter); arc.style.transform = `rotate(${rel}deg)`; } else arc.style.opacity = 0;
   const L = post.look; L.time.value = uniforms.time.value; L.danger.value += ((G.mode === 'over' ? 0 : G.mode === 'caught' && G.grabbed ? .15 : G.meter) - L.danger.value) * Math.min(1, dt * 9); L.shock.value = G.shock || 0;
-  let fade = 1; if (G.mode === 'won') fade = Math.max(0, G.timer / 1.5 * 1.4 - .3); if (G.mode === 'intro') { fade = Math.min(1, (G.introLen - G.timer) * .8); drawRoute(); } if (G.mode === 'caught') fade = opts.scares ? (G.grabbed ? Math.min(1, G.timer * 3) : .05 + Math.max(0, (G.timer - 1.95) * 6)) : G.grabbed ? Math.min(1, (1.3 - G.timer) * 5, G.timer * 3) : Math.max(0, (G.timer - 1.32) * 4); if (G.mode === 'over') fade = .25; L.fade.value = fade;
+  let fade = 1; if (G.mode === 'won') fade = Math.max(0, G.timer / 1.5 * 1.4 - .3); if (G.mode === 'intro') { fade = Math.min(1, (G.introLen - G.timer) * .8); drawRoute(); } if (G.mode === 'caught') fade = !G.caughtBy ? Math.min(1, G.timer * 1.4) : opts.scares ? (G.grabbed ? Math.min(1, G.timer * 3) : .05 + Math.max(0, (G.timer - 1.95) * 6)) : G.grabbed ? Math.min(1, (1.3 - G.timer) * 5, G.timer * 3) : Math.max(0, (G.timer - 1.32) * 4); if (G.mode === 'over') fade = .25; L.fade.value = fade;
   if (!title && G.mode !== 'over') drawCompass();
 }
 // The guard's staff photo, taken once while loading

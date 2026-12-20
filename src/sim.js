@@ -147,6 +147,7 @@ export const tile = (l, c, r) => (c < 0 || r < 0 || c >= COLS || r >= ROWS || l 
 export const solid = (l, c, r) => { const t = tile(l, c, r); return t === "#" || t === "o"; };
 export const mid = n => n * T + T / 2;
 export const DT = 1 / 60, PR = 0.34, WALK = 3.1, RUN = 5.2, HALF = 0.42, RANGE_LIT = 22, RANGE_DARK = 13, TOUCH = 0.95, HEAR = 10 * 0.3048 /* 10 feet */, LOOK = 2.5, MAXG = 8, GRACE = 2.5, GRAB = 1.5;
+export const FIND_TIME = 120, EXIT_TIME = 60; // Seconds to reach the treasure, then to get out
 export const FEET = 3.28084;
 export const pick = a => a[Math.floor(Math.random() * a.length)];
 // Straight-line distance, up and down included
@@ -368,14 +369,16 @@ export function sees(g, o, range) {
 
 /* Building a night */
 const SLOT = Math.round(T / WALK * 60); // Simulation steps for the player to walk one tile
-// Plays the guards forward and checks that a route exists that never enters a beam, even with the flashlight on.
+// Plays the guards forward and checks that a route exists that never enters a beam, even with the flashlight on,
+// and that leaves time to spare on both clocks.
+const FIND_SLOTS = Math.floor((FIND_TIME - 20) / (SLOT * DT)), EXIT_SLOTS = Math.floor((EXIT_TIME - 10) / (SLOT * DT));
 export function beatable(ent, tre, exit, guards, night) {
   const sim = guards.map(g => ({ ...g })), speed = guardSpeed(night), n = near.length, spots = [];
-  let cur = [new Set([cell(ent)]), new Set()];
+  let cur = [new Map([[cell(ent), 0]]), new Map()]; // Tile, and the latest moment the treasure could have been taken
   const goal = cell(tre), out = cell(exit);
   for (let slot = 1; slot < 240; slot++) {
     for (let i = 0; i < SLOT; i++) sim.forEach(g => stepGuard(g, speed));
-    const next = [new Set(), new Set()], safe = new Int8Array(n);
+    const next = [new Map(), new Map()], safe = new Int8Array(n);
     const free = k => {
       if (!safe[k]) {
         const q = spots[k] || (spots[k] = spotOf(k));
@@ -383,11 +386,14 @@ export function beatable(ent, tre, exit, guards, night) {
       }
       return safe[k] > 0;
     };
-    for (let f = 0; f < 2; f++) for (const k of cur[f]) for (const to of [k, ...near[k]]) {
-      const has = f || to === goal ? 1 : 0;
-      if (next[has].has(to) || !free(to)) continue;
-      if (has && to === out) return true;
-      next[has].add(to);
+    for (let f = 0; f < 2; f++) for (const [k, took] of cur[f]) {
+      if (f ? slot - took > EXIT_SLOTS : slot > FIND_SLOTS) continue;
+      for (const to of [k, ...near[k]]) {
+        const has = f || to === goal ? 1 : 0, when = f ? took : has ? slot : 0;
+        if (next[has].get(to) >= when || !free(to)) continue;
+        if (has && to === out) return true;
+        next[has].set(to, when);
+      }
     }
     if (!next[0].size && !next[1].size) return false;
     cur = next;
