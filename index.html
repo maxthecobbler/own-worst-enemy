@@ -33,7 +33,7 @@
   h1 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 600; font-size: clamp(2.7rem, 10vw, 5.4rem); line-height: .98; letter-spacing: -.02em; margin: 0; text-shadow: 0 4px 30px #000; text-wrap: balance; }
   .ov p { font-size: 1.1rem; line-height: 1.5; margin: 16px auto; max-width: 34em; text-shadow: 0 1px 6px #000; text-wrap: pretty; } .small { color: var(--soft); font-size: .95rem !important; }
   .go { border: 0; border-radius: 10px; padding: 14px 34px; font-size: 1.15rem; font-weight: 700; background: var(--gold); color: #201503; } .go:hover { background: #ffe0a0; } .go:disabled { opacity: .5; }
-  #settings { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 26px; margin-top: 22px; } #settings label { display: flex; align-items: center; gap: 9px; min-height: 44px; } #settings input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); } #settings input[type=range] { width: 130px; accent-color: var(--gold); } #reload { border: 1px solid var(--soft); background: none; border-radius: 8px; padding: 8px 14px; }
+  .opts { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 26px; margin-top: 22px; } .opts label { display: flex; align-items: center; gap: 9px; min-height: 44px; } .opts input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); } .opts input[type=range] { width: 130px; accent-color: var(--gold); } #reload { border: 1px solid var(--soft); background: none; border-radius: 8px; padding: 8px 14px; }
   .track { height: 4px; background: #232936; border-radius: 3px; margin: 26px auto 0; width: min(320px, 80%); overflow: hidden; } #bar { height: 100%; width: 0; background: var(--gold); transition: width .2s; }
   #intro { pointer-events: none; align-items: flex-end; } #intro > div { margin: auto auto 12vh; } #intro h2 { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 2.6rem; font-weight: 600; margin: 0; text-shadow: 0 2px 16px #000; } #intro p { margin: 8px auto; }
   .paper { background: #e9e0ca; color: #1d1811; padding: 20px 24px 24px; transform: rotate(-1.1deg); box-shadow: 0 20px 60px #000; font-family: Georgia, "Times New Roman", serif; } .paper p { text-shadow: none; font-size: 1.02rem; margin: 10px auto; } .mast { font-size: 1.5rem; font-weight: 700; border-bottom: 4px double; padding-bottom: 8px; } .paper h2 { font-size: clamp(1.7rem, 6vw, 2.6rem); line-height: 1.05; margin: 14px 0 12px; text-wrap: balance; } #photo { width: 100%; max-width: 420px; border: 1px solid #1d1811; filter: grayscale(1) sepia(.35); display: block; margin: 0 auto; }
@@ -46,10 +46,15 @@
   #card { display: flex; gap: 16px; width: min(440px, 100%); margin: 0 auto 20px; padding: 14px; background: #ece5d3; color: #1d1811; border-radius: 10px; text-align: left; transform: rotate(-1.5deg); box-shadow: 0 16px 50px #000; } #cFace { width: 120px; height: 140px; border-radius: 4px; background: #11151d; flex: none; } #card > div { flex: 1; min-width: 0; display: flex; flex-direction: column; } .cTop { font-weight: 700; color: #a3261c; } #cRoute { width: 100%; flex: 1; min-height: 0; max-height: 84px; object-fit: contain; } #cNote { font-size: .88rem; line-height: 1.3; }
   .fs .out, .full .fs .in { display: none; } .full .fs .out { display: inline; } .fsWide { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--soft); background: rgb(8 11 18 / .6); border-radius: 10px; padding: 8px 16px; } .fsWide svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #clock { display: block; font-size: 1.25rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; } #clock.low { color: #ff6a5c; } #acts .ib span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pill { border: 1px solid var(--soft); background: rgb(8 11 18 / .6); border-radius: 10px; padding: 8px 18px; min-height: 44px; font-weight: 600; } .pill:hover { border-color: #fff; }
+  .panel { background: rgb(2 3 7 / .93); } .panel > div { width: min(680px, 100%); } .panel h2 { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 2.6rem; font-weight: 600; margin: 0 0 6px; } .panel h3 { margin: 22px 0 8px; font-size: 1.1rem; color: var(--gold); } .panel .opts { margin-top: 0; } .panel .go { margin-top: 24px; }
+  #help > div { text-align: left; } #help p { margin: 8px 0; max-width: none; } #help ul { margin: 0; padding-left: 1.2em; line-height: 1.5; } #help li { margin: 4px 0; } #help .keys { justify-content: flex-start; }
+  #keyList { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; } #keyList button { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid rgb(255 255 255 / .2); border-radius: 8px; background: rgb(255 255 255 / .05); text-align: left; } #keyList button:hover, #keyList .wait { border-color: var(--gold); } #keyNote { min-height: 1.5em; margin: 8px auto !important; }
+  .swap #acts { right: auto; left: max(18px, env(safe-area-inset-left)); }
   #tip { font-weight: 700; } #floor { font-weight: 600; } #iMap { font-weight: 600; color: var(--gold); }
   @media (max-width: 640px) { #how { grid-template-columns: 1fr; gap: 12px; } }
   @media (max-height: 800px) { #photo { max-width: 330px; } #over .go { margin-top: 14px; } .ov { padding: 14px 20px; } }
-  @media (max-height: 560px) { h1 { font-size: 2.5rem; } #how { margin-top: 12px; font-size: .88rem; gap: 14px; } .go { padding: 10px 28px; } #settings { margin-top: 10px; } #intro > div { margin-bottom: 8px; } #card { margin-bottom: 8px; padding: 10px; } #cFace { width: 84px; height: 98px; } #intro h2 { font-size: 1.8rem; } #over > div { display: flex; align-items: center; gap: 18px; width: min(840px, 100%); } #over .go { margin: 0; white-space: nowrap; } #over .paper { flex: 1; } .paper h2 { font-size: 1.45rem; margin: 8px 0; } .paper p { font-size: .88rem; margin: 5px 0; } #photo { float: left; width: 200px; margin: 0 14px 4px 0; } }
+  @media (max-height: 560px) { h1 { font-size: 2.5rem; } #how { margin-top: 12px; font-size: .88rem; gap: 14px; } .go { padding: 10px 28px; } .opts { margin-top: 10px; } #intro > div { margin-bottom: 8px; } #card { margin-bottom: 8px; padding: 10px; } #cFace { width: 84px; height: 98px; } #intro h2 { font-size: 1.8rem; } #over > div { display: flex; align-items: center; gap: 18px; width: min(840px, 100%); } #over .go { margin: 0; white-space: nowrap; } #over .paper { flex: 1; } .paper h2 { font-size: 1.45rem; margin: 8px 0; } .paper p { font-size: .88rem; margin: 5px 0; } #photo { float: left; width: 200px; margin: 0 14px 4px 0; } }
   #over { background: rgb(0 0 0 / .6); } #over .go { margin-top: 24px; }
   @media (max-height: 560px) { .paper { padding: 12px 18px; } #photo { max-width: 240px; } .ov p { margin: 8px auto; } }
 </style>
@@ -65,9 +70,9 @@
   <button class="ib" id="pauseBtn" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
 </div>
 <div class="hud" id="acts">
-  <button class="ib" id="goggles" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 9l2-2h16l2 2M2 9v5a3.5 3.5 0 0 0 7 0l1.5-2h3l1.5 2a3.5 3.5 0 0 0 7 0V9"/></svg><span id="gogText">Goggles</span><kbd>Q</kbd></button>
-  <button class="ib" id="torch" type="button"><svg viewBox="0 0 24 24"><path d="M3 10h9l4-3v10l-4-3H3zM19 8l2.5-1.5M19.5 12H22M19 16l2.5 1.5"/><path class="x" d="M3 3l18 18"/></svg>Light<kbd>F</kbd></button>
-  <button class="ib" id="smoke" type="button"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/></svg><span id="smokeText">Smoke</span><kbd>Space</kbd></button>
+  <button class="ib" id="goggles" type="button" hidden><svg viewBox="0 0 24 24"><path d="M2 9l2-2h16l2 2M2 9v5a3.5 3.5 0 0 0 7 0l1.5-2h3l1.5 2a3.5 3.5 0 0 0 7 0V9"/></svg><span id="gogText">Goggles</span><kbd data-key="goggles">Q</kbd></button>
+  <button class="ib" id="torch" type="button"><svg viewBox="0 0 24 24"><path d="M3 10h9l4-3v10l-4-3H3zM19 8l2.5-1.5M19.5 12H22M19 16l2.5 1.5"/><path class="x" d="M3 3l18 18"/></svg>Light<kbd data-key="light">F</kbd></button>
+  <button class="ib" id="smoke" type="button"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.8 4.8 0 0 1 17 18z"/></svg><span id="smokeText">Smoke</span><kbd data-key="smoke">Space</kbd></button>
 </div>
 <div class="hud" id="caption" role="status"></div>
 <div class="hud" id="hint"></div>
@@ -92,16 +97,42 @@
   <button class="go" id="again" type="button">Try again</button>
   <p><button class="faster" type="button">Running slowly? Use faster graphics</button></p>
 </div></div>
-<div id="settings" hidden>
-  <div class="keys mouse"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span><span><kbd>Mouse</kbd> look</span><span><kbd>Shift</kbd> run</span><span><kbd>F</kbd> light</span><span><kbd>Space</kbd> smoke</span><span><kbd>Q</kbd> goggles</span><span class="fs" hidden><kbd>Enter</kbd> full screen</span><span><kbd>Esc</kbd> pause</span></div>
-  <div class="keys thumbs"><span>Left thumb walks (push far to run)</span><span>Right thumb looks</span></div>
-  <label><input type="checkbox" id="scares"> Scares</label>
-  <label>Brightness <input type="range" id="bright" min="0.6" max="2.4" step="0.1"></label>
-  <label><input type="checkbox" id="high"> High graphics</label>
+<div id="menu" class="opts" hidden>
+  <div class="keys mouse"><span><kbd data-key="forward"></kbd><kbd data-key="left"></kbd><kbd data-key="back"></kbd><kbd data-key="right"></kbd> walk</span><span><kbd>Mouse</kbd> look</span><span><kbd data-key="run"></kbd> run</span><span><kbd data-key="light"></kbd> light</span><span><kbd data-key="smoke"></kbd> smoke</span><span><kbd data-key="goggles"></kbd> goggles</span><span><kbd>Esc</kbd> pause</span></div>
+  <div class="keys thumbs"><span>Your <span data-thumb="walk"></span> thumb walks (push far to run)</span><span>Your <span data-thumb="look"></span> thumb looks</span></div>
+  <button class="pill" type="button" data-open="help">How to play</button>
+  <button class="pill" type="button" data-open="options">Settings</button>
   <button class="fs fsWide" type="button" hidden><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span id="fsText">Full screen</span></button>
   <button class="faster" type="button">Running slowly? Use faster graphics</button>
-  <button id="reload" type="button" hidden>Reload to apply</button>
 </div>
+<div class="ov panel" id="options" hidden><div>
+  <h2>Settings</h2>
+  <div class="mouse"><h3>Keys</h3><p class="small">Click one, then press the key you want. The arrow keys always walk too, and Esc always pauses.</p><div id="keyList"></div><p class="small" id="keyNote" role="status"></p><button class="pill" id="resetKeys" type="button">Reset keys</button></div>
+  <h3>Looking around</h3>
+  <div class="opts"><label>Look speed <input type="range" id="look" min="0.4" max="2.5" step="0.1"></label><label><input type="checkbox" id="invert"> Flip up and down</label><label class="thumbs"><input type="checkbox" id="swap"> Swap thumbs</label></div>
+  <h3>Game</h3>
+  <div class="opts"><label><input type="checkbox" id="scares"> Scares</label><label>Brightness <input type="range" id="bright" min="0.6" max="2.4" step="0.1"></label><label><input type="checkbox" id="high"> High graphics</label><button id="reload" type="button" hidden>Reload to apply</button></div>
+  <button class="go back" type="button">Done</button>
+</div></div>
+<div class="ov panel" id="help" hidden><div>
+  <h2>How to play</h2>
+  <p>You are a thief. Every night you steal one treasure from the museum. Every guard is you, walking the way you walked on an earlier night. See how many treasures you can steal before you get caught.</p>
+  <h3>Each night</h3>
+  <ul><li><b>Find the treasure.</b> The gold arrow at the top points to it and shows how far it is. You have 2 minutes. Walk right up to it to take it.</li><li><b>Get out.</b> The green arrow points to the exit. You have 1 minute. If a clock runs out, the alarm goes off and your run ends.</li><li><b>Meet yourself.</b> The next night, a new guard walks the route you just took. Think about where you go!</li></ul>
+  <h3>Guards</h3>
+  <ul><li>Stay out of their flashlight beams. When the screen turns red, get behind a wall fast.</li><li>Don't bump into them.</li><li>They hear you running if you are within 10 feet. Walking is silent.</li><li>With your own light off, they have to be closer to notice you.</li></ul>
+  <h3>Security cameras</h3>
+  <ul><li>They start on night 2. The red area on the floor is what a camera can see.</li><li>Step in it and the camera follows you and calls every guard on that floor. Get behind a wall or leave the red area to lose it.</li></ul>
+  <h3>Gadgets</h3>
+  <ul><li><b>Smoke</b> blinds guards and cameras close to you for 5 seconds. 3 a night, with 3 seconds between uses.</li><li><b>Goggles</b> show every guard through walls for 10 seconds. They start on night 3. 3 a night, with 5 seconds between uses.</li></ul>
+  <h3>The museums</h3>
+  <ul><li>There are four, with 1 to 4 floors. You get a different one each run.</li><li>If the treasure or exit is on another floor, follow the white stairs mark at the top.</li></ul>
+  <h3>Controls</h3>
+  <div class="keys mouse"><span><kbd data-key="forward"></kbd><kbd data-key="left"></kbd><kbd data-key="back"></kbd><kbd data-key="right"></kbd> walk</span><span><kbd>Mouse</kbd> look</span><span><kbd data-key="run"></kbd> run</span><span><kbd data-key="light"></kbd> light</span><span><kbd data-key="smoke"></kbd> smoke</span><span><kbd data-key="goggles"></kbd> goggles</span><span><kbd>Esc</kbd> pause</span></div>
+  <div class="keys thumbs"><span>Your <span data-thumb="walk"></span> thumb walks (push far to run)</span><span>Your <span data-thumb="look"></span> thumb looks</span></div>
+  <p class="small">You can change these in Settings.</p>
+  <button class="go back" type="button">Got it</button>
+</div></div>
 <script src="assets/museum.js"></script>
 <script src="assets/exhibits.js"></script>
 <script src="assets/treasures.js"></script>

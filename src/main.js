@@ -300,7 +300,7 @@ function over() {
   G.mode = 'over'; if (document.pointerLockElement) document.exitPointerLock();
   const late = G.why === 'time'; $('headline').textContent = late ? pick(LATE) : pick(HEADS);
   $('story').textContent = late ? `The alarm went off on night ${G.night} ${G.has ? 'with the treasure already in the bag. The thief was still looking for the door' : 'before the thief even found the treasure'}. “I thought I had ages,” says the thief.` : `The thief was caught on night ${G.night} by the guard from night ${G.caughtBy.night}, ${G.why === 'touch' ? 'after walking right into them' : 'after standing in their flashlight beam'}. “I just had a feeling,” says the guard.`;
-  $('tip').textContent = 'Tip: ' + (late ? (G.has ? 'you have one minute to get out once you take the treasure. Head straight for the green arrow.' : touch ? 'you have two minutes to reach the treasure. Push your left thumb further to run when no guards are near.' : 'you have two minutes to reach the treasure. Hold Shift to run when no guards are near.') : G.why === 'touch' ? (G.torch ? 'listen for footsteps, and let the guard walk past before you move.' : 'with your light off, listen for footsteps. They get louder as a guard comes closer.') : G.smoke && !G.smokeRest ? (touch ? 'tap Smoke when a light hits you. It blinds every guard nearby.' : 'press Space when a light hits you. The smoke blinds every guard nearby.') : G.goggles && !G.gogRest ? (touch ? 'tap Goggles to see every guard through the walls.' : 'press Q to see every guard through the walls.') : G.torch ? (touch ? 'turn your light off near guards. They notice you from much closer.' : 'press F near guards. With your light off, they have to be much closer to see you.') : 'step behind a wall or column corner as soon as the red mark appears.');
+  $('tip').textContent = 'Tip: ' + (late ? (G.has ? 'you have one minute to get out once you take the treasure. Head straight for the green arrow.' : touch ? `you have two minutes to reach the treasure. Push your ${thumb('walk')} thumb further to run when no guards are near.` : `you have two minutes to reach the treasure. Hold ${keyName('run')} to run when no guards are near.`) : G.why === 'touch' ? (G.torch ? 'listen for footsteps, and let the guard walk past before you move.' : 'with your light off, listen for footsteps. They get louder as a guard comes closer.') : G.smoke && !G.smokeRest ? (touch ? 'tap Smoke when a light hits you. It blinds every guard nearby.' : `press ${keyName('smoke')} when a light hits you. The smoke blinds every guard nearby.`) : G.goggles && !G.gogRest ? (touch ? 'tap Goggles to see every guard through the walls.' : `press ${keyName('goggles')} to see every guard through the walls.`) : G.torch ? (touch ? 'turn your light off near guards. They notice you from much closer.' : `press ${keyName('light')} near guards. With your light off, they have to be much closer to see you.`) : 'step behind a wall or column corner as soon as the red mark appears.');
   $('haul').textContent = G.haul.length ? 'Still missing: ' + G.haul.slice(-4).join(', ') + (G.haul.length > 4 ? `, and ${G.haul.length - 4} more` : '') + '.' : 'Nothing was stolen. The museum is a little insulted.';
   $('result').textContent = `${G.score} ${G.score === 1 ? 'treasure' : 'treasures'} stolen. ${G.newBest ? 'New best!' : 'Best: ' + G.best + '.'}`;
   show('over'); $('again').disabled = true; setTimeout(() => { $('again').disabled = false; if (G.mode === 'over') $('again').focus({ preventScroll: true }); }, 500); hud();
@@ -363,27 +363,57 @@ function useSmoke() {
 function useGoggles() { if (G.mode !== 'play' || !G.goggles || G.reveal > 0 || G.gogRest > 0) return; G.goggles--; G.reveal = 10; A.goggles(true); hud(); }
 function toggleTorch() { if (G.mode !== 'play') return; G.torch = !G.torch; A.click(); hud(); }
 
+/* ---------- Controls that can be changed ---------- */
+const ACTIONS = [['forward', 'Walk forward', 'KeyW'], ['back', 'Walk back', 'KeyS'], ['left', 'Step left', 'KeyA'], ['right', 'Step right', 'KeyD'], ['run', 'Run', 'ShiftLeft'], ['light', 'Flashlight', 'KeyF'], ['smoke', 'Smoke bomb', 'Space'], ['goggles', 'Goggles', 'KeyQ'], ['pause', 'Pause', 'KeyP'], ['mute', 'Sound on or off', 'KeyM'], ['full', 'Full screen', 'Enter']];
+const ARROWS = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right' }, same = c => c === 'ShiftRight' ? 'ShiftLeft' : c; // Either Shift key works
+const standard = () => Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); let binds = standard(), rebinding = null;
+try { const b = JSON.parse(store.get('keys', '{}')); for (const a in binds) if (typeof b[a] === 'string') binds[a] = b[a]; if (new Set(Object.values(binds)).size < ACTIONS.length) binds = standard(); } catch (e) {}
+const action = code => Object.keys(binds).find(a => binds[a] === same(code)) || ARROWS[code];
+const keyName = a => { const c = binds[a]; return c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : ({ ShiftLeft: 'Shift', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backquote: '`' })[c] || c.replace(/([a-z])([A-Z0-9])/g, '$1 $2'); };
+const walkKeys = () => ['forward', 'left', 'back', 'right'].map(keyName), thumb = n => (n === 'walk') !== opts.swap ? 'left' : 'right';
+const look_ = { speed: Number(store.get('look', 1)) || 1 };
+Object.assign(opts, { swap: store.get('swap', '0') === '1', invert: store.get('invert', '0') === '1' });
+function takeKey(e) { // The next key pressed belongs to the action being changed. A key already in use swaps over
+  e.preventDefault(); e.stopPropagation(); const a = rebinding, code = same(e.code); if (e.repeat) return;
+  if (code === 'Escape') { rebinding = null; $('keyNote').textContent = ''; return drawKeys(); }
+  if (!code || /^(Control|Alt|Meta|OS|Caps|Tab|F\d)/.test(code)) { $('keyNote').textContent = "That key can't be used. Try another one."; return; }
+  const other = Object.keys(binds).find(b => b !== a && binds[b] === code), name = b => ACTIONS.find(x => x[0] === b)[1]; if (other) binds[other] = binds[a];
+  binds[a] = code; rebinding = null; keys.clear(); store.set('keys', JSON.stringify(binds)); $('keyNote').textContent = other ? `${name(other)} is now ${keyName(other)}.` : ''; drawKeys();
+}
+function drawKeys() {
+  $('keyList').replaceChildren(...ACTIONS.map(([a, label]) => { const b = document.createElement('button'), n = document.createElement('span'), k = document.createElement('kbd'); b.type = 'button'; n.textContent = label; k.textContent = rebinding === a ? 'Press a key' : keyName(a); b.className = rebinding === a ? 'wait' : ''; b.append(n, k); b.onclick = () => { rebinding = a; $('keyNote').textContent = 'Press the new key, or Esc to cancel.'; b.blur(); drawKeys(); }; return b; }));
+  for (const k of document.querySelectorAll('[data-key]')) k.textContent = keyName(k.dataset.key);
+  for (const t of document.querySelectorAll('[data-thumb]')) t.textContent = thumb(t.dataset.thumb);
+  document.body.classList.toggle('swap', opts.swap); G.lastHint = null;
+}
+function openPanel(id) { G.panel = id; rebinding = null; $('keyNote').textContent = ''; drawKeys(); show(id); $(id).scrollTop = 0; $(id).querySelector('.back').focus({ preventScroll: true }); }
+function closePanel() { G.panel = null; rebinding = null; show(G.mode === 'pause' ? 'paused' : 'title'); }
+
 /* ---------- Input ---------- */
-const keys = new Set(), MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const keys = new Set(), MOVE = { forward: [0, -1], back: [0, 1], left: [-1, 0], right: [1, 0] }; // Held actions, not held keys
 let stick = null, look = null, lockOK = !touch;
 function lock(again) { if (touch || document.pointerLockElement) return; try { const r = $('view').requestPointerLock(); if (r && r.catch) r.catch(() => { if (!again) setTimeout(() => { if (G.mode === 'play' || G.mode === 'intro') lock(true); }, 1400); }); } catch (e) {} }
-function turn(dx, dy, k) { if (!['play', 'intro', 'won'].includes(G.mode)) return; G.looked += (Math.abs(dx) + Math.abs(dy)) * k; G.p.yaw -= dx * k; G.p.pitch = Math.max(-1.35, Math.min(1.35, G.p.pitch - dy * k)); }
+function turn(dx, dy, k) { if (!['play', 'intro', 'won'].includes(G.mode)) return; k *= look_.speed; if (opts.invert) dy = -dy; G.looked += (Math.abs(dx) + Math.abs(dy)) * k; G.p.yaw -= dx * k; G.p.pitch = Math.max(-1.35, Math.min(1.35, G.p.pitch - dy * k)); }
 function wish() {
   let x = 0, y = 0; keys.forEach(k => { if (MOVE[k]) { x += MOVE[k][0]; y += MOVE[k][1]; } }); x = Math.sign(x); y = Math.sign(y);
-  const d = Math.hypot(x, y); if (d) return { x: x / d, y: y / d, run: keys.has('ShiftLeft') || keys.has('ShiftRight') };
+  const d = Math.hypot(x, y); if (d) return { x: x / d, y: y / d, run: keys.has('run') };
   if (stick) { const sx = stick.x - stick.ox, sy = stick.y - stick.oy, m = Math.hypot(sx, sy); if (m > 8) { const k = Math.min(1, (m - 4) / 40) / m; return { x: sx * k, y: sy * k, run: m > 74 }; } }
   return { x: 0, y: 0, run: false };
 }
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return; const playing = ['play', 'intro', 'won', 'caught'].includes(G.mode);
-  if (MOVE[e.code] || e.code.startsWith('Shift')) { keys.add(e.code); if (playing) e.preventDefault(); if (G.mode === 'intro' && MOVE[e.code] && !e.repeat && G.timer < G.introLen - .7) begin(); }
-  if (e.code === 'Space' && playing) { e.preventDefault(); if (!e.repeat) G.mode === 'intro' ? begin() : useSmoke(); }
+  if (rebinding) return takeKey(e);
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (G.panel) { if (e.code === 'Escape') closePanel(); return; }
+  const playing = ['play', 'intro', 'won', 'caught'].includes(G.mode), a = action(e.code);
+  if (MOVE[a] || a === 'run') { keys.add(a); if (playing) e.preventDefault(); if (G.mode === 'intro' && MOVE[a] && !e.repeat && G.timer < G.introLen - .7) begin(); }
+  if (playing && (a || e.code === 'Space')) e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'Enter' && playing) { e.preventDefault(); fullscreen(); }
-  if (e.code === 'KeyF') toggleTorch(); if (e.code === 'KeyQ') useGoggles(); if (e.code === 'KeyM') setMute(!A.isMuted());
-  if (e.code === 'KeyP' || e.code === 'Escape') G.mode === 'pause' ? resume() : pause();
+  if (G.mode === 'intro' && (e.code === 'Space' || a === 'smoke')) begin(); else if (a === 'smoke') useSmoke();
+  if (a === 'full' && playing) fullscreen();
+  if (a === 'light') toggleTorch(); if (a === 'goggles') useGoggles(); if (a === 'mute') setMute(!A.isMuted());
+  if (a === 'pause' || e.code === 'Escape') G.mode === 'pause' ? resume() : pause();
 });
-addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('keyup', e => { const a = action(e.code); if (a) keys.delete(a); });
 addEventListener('blur', () => { keys.clear(); stick = look = null; });
 document.addEventListener('mousemove', e => { if (document.pointerLockElement) turn(e.movementX, e.movementY, .0021); });
 let heldAt = 0; // When the mouse was captured. Losing it without really having had it is the browser being slow, not Esc
@@ -398,7 +428,7 @@ for (const e of ['fullscreenchange', 'webkitfullscreenchange']) doc.addEventList
 if (!touch && (doc.fullscreenEnabled || doc.webkitFullscreenEnabled)) for (const b of doc.querySelectorAll('.fs')) { b.hidden = false; if (b.tagName === 'BUTTON') b.onclick = () => { b.blur(); fullscreen(); }; }
 $('view').addEventListener('pointerdown', e => {
   if (G.mode === 'intro') begin(); if (e.pointerType === 'mouse') { if (document.pointerLockElement) return; lock(); look = { id: e.pointerId, x: e.clientX, y: e.clientY, k: .005 }; return; }
-  if (e.clientX < innerWidth * .45 && !stick) stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY }; else if (!look) look = { id: e.pointerId, x: e.clientX, y: e.clientY, k: .0062 };
+  if ((opts.swap ? e.clientX > innerWidth * .55 : e.clientX < innerWidth * .45) && !stick) stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY }; else if (!look) look = { id: e.pointerId, x: e.clientX, y: e.clientY, k: .0062 };
   drawStick();
 });
 addEventListener('pointermove', e => {
@@ -411,9 +441,9 @@ $('view').addEventListener('touchmove', e => e.preventDefault(), { passive: fals
 function drawStick() { const s = $('stick'); s.hidden = !stick; if (!stick) return; s.style.left = stick.ox + 'px'; s.style.top = stick.oy + 'px'; const dx = stick.x - stick.ox, dy = stick.y - stick.oy, m = Math.hypot(dx, dy), k = m > 78 ? 78 / m : 1; s.firstElementChild.style.transform = `translate(${dx * k}px,${dy * k}px)`; s.classList.toggle('run', m > 74); }
 
 /* ---------- Screens and heading ---------- */
-function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over']) $(s).hidden = s !== id; $('settings').hidden = id !== 'title' && id !== 'paused'; if (!$('settings').hidden) $(id).querySelector('.slot').append($('settings')); document.body.dataset.mode = G.mode; }
+function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over', 'options', 'help']) $(s).hidden = s !== id; $('menu').hidden = id !== 'title' && id !== 'paused'; if (!$('menu').hidden) $(id).querySelector('.slot').append($('menu')); document.body.dataset.mode = G.mode; }
 function pause() { if (!['play', 'intro', 'won', 'caught'].includes(G.mode)) return; if (G.mode === 'caught') return; G.was = G.mode; G.mode = 'pause'; keys.clear(); stick = look = null; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); show('paused'); $('resume').focus(); }
-function resume() { if (G.mode !== 'pause') return; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
+function resume() { if (G.mode !== 'pause') return; G.panel = null; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
 function say(t) { $('caption').textContent = t; $('caption').classList.toggle('on', !!t); G.caption = t ? 3.6 : 0; }
 function hud() {
   document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('floor').textContent = S.LEVELS > 1 ? `Floor ${G.p.l + 1} of ${S.LEVELS}` : ''; $('score').textContent = `Stolen ${G.score}   Best ${G.best}`;
@@ -439,16 +469,16 @@ function coach() {
     if (!touch && !document.pointerLockElement && G.looked < .3) h = 'Click the screen, then move the mouse to look around.';
     else if (G.meter > 0 && G.night < 6) h = 'A flashlight is on you. Get out of the light!';
     else if (G.night === 1) {
-      if (G.looked < .5) h = touch ? 'Drag your right thumb to look around.' : 'Move the mouse to look around.';
-      else if (G.walked < 2) h = touch ? 'Drag your left thumb to walk.' : 'Hold W to walk. A, S and D work too.';
+      if (G.looked < .5) h = touch ? `Drag your ${thumb('look')} thumb to look around.` : 'Move the mouse to look around.';
+      else if (G.walked < 2) h = touch ? `Drag your ${thumb('walk')} thumb to walk.` : `Hold ${keyName('forward')} to walk. ${keyName('left')}, ${keyName('back')} and ${keyName('right')} work too.`;
       else if (G.has) h = near ? 'Walk out through the door.' : up ? `You got it! The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'You got it! Now follow the green arrow to the exit.';
       else if (near) h = 'Walk right up to the treasure to take it.';
       else if (up) h = climbHint(up);
       else if (off > 40) h = 'The gold arrow at the top points to the treasure. Turn until it is in the middle.';
       else h = 'Head for the treasure. If a wall is in the way, walk around it.';
     } else if (G.has && G.night < 4) h = up ? `The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'Follow the green arrow to the exit.';
-    else if (G.night === 2) h = G.clock < 8 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 16 ? 'Stay out of the red areas too. Security cameras follow you and call the guards.' : G.clock < 25 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get three a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get three a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
-    else if (G.night === 3 && (G.goggles === USES || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get three a night.' : 'Press Q for goggles that show every guard for 10 seconds. You get three a night.';
+    else if (G.night === 2) h = G.clock < 8 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 16 ? 'Stay out of the red areas too. Security cameras follow you and call the guards.' : G.clock < 25 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get three a night.' : `In trouble? ${keyName('smoke')} drops smoke that blinds guards who are close. You get three a night.`) : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : `Press ${keyName('light')} to turn your light off. Guards notice you less in the dark.`);
+    else if (G.night === 3 && (G.goggles === USES || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get three a night.' : `Press ${keyName('goggles')} for goggles that show every guard for 10 seconds. You get three a night.`;
   }
   if (G.lastHint !== h) { G.lastHint = h; $('hint').textContent = h; }
 }
@@ -486,6 +516,10 @@ $('scares').checked = opts.scares; $('scares').onchange = e => { opts.scares = e
 $('bright').value = opts.bright; $('bright').oninput = e => { opts.bright = Number(e.target.value); store.set('bright', opts.bright); };
 $('high').checked = opts.high; $('high').onchange = e => { store.set('high', e.target.checked ? 1 : 0); $('reload').hidden = e.target.checked === opts.high; };
 $('reload').onclick = () => location.reload();
+for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => openPanel(b.dataset.open); for (const b of document.querySelectorAll('.back')) b.onclick = closePanel;
+$('look').value = look_.speed; $('look').oninput = e => { look_.speed = Number(e.target.value); store.set('look', look_.speed); };
+for (const o of ['swap', 'invert']) { $(o).checked = opts[o]; $(o).onchange = e => { opts[o] = e.target.checked; store.set(o, opts[o] ? 1 : 0); drawKeys(); }; }
+$('resetKeys').onclick = () => { binds = standard(); rebinding = null; keys.clear(); store.set('keys', '{}'); $('keyNote').textContent = 'Keys are back to normal.'; drawKeys(); }; drawKeys();
 for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, () => { if (document.hidden || G.mode === 'load') return; if (G.mode === 'title') A.start(); else A.wake(); }, { passive: true }); // Phones and headphone changes can stop the sound
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); A.suspend(); } else if (G.mode !== 'load' && G.mode !== 'title') A.start(); });
 addEventListener('resize', () => renderer && resize());
