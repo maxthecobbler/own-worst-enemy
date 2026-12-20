@@ -85,3 +85,5 @@ export function sting(soft) {
   if (soft) { play('lose', .4, { wet: .6, rate: .84 }); return; }
   play('piano', .95, { wet: .6 }); play('dread', .6, { wet: .6, rate: .7 }); play('gasp', .5, { wet: .2, delay: .06 });
 }
+
+export const beep = (pos, muffled) => { for (const delay of [0, .16]) play('tick1', .9, { pos, cutoff: muffled ? 900 : 0, wet: .3, rate: 2.6, delay }); }; // A camera noticing you

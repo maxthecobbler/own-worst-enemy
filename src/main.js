@@ -16,7 +16,7 @@ const JOKES = ["The museum's new guard looks oddly familiar.", 'They hired the o
 const LATE = ['Thief Runs Out of Time', 'Museum Alarm Wins Again', 'Burglar Late for Own Burglary'];
 const HEADS = ['Local Thief Arrests Self', 'Burglar Outsmarted by Burglar', '“I Saw Me Coming,” Says Guard', 'Guard and Thief Share Birthday, Face', 'Thief Caught Red-Handed by Own Hands', 'Suspect Looks “Very Handsome,” Says Identical Guard'];
 
-const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [] };
+const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [], cams: [] };
 const store = { get(k, d) { try { const v = localStorage.getItem('owe3d-' + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('owe3d-' + k, v); } catch (e) {} } };
 G.best = Number(store.get('best', 0)) || 0;
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -195,6 +195,54 @@ function assignLights() { // The closest guards get real, shadow-casting light
   }
 }
 
+/* ---------- Security cameras ---------- */
+// The same red light twice: on the floor, exactly where the camera sees, and as a faint cone in the air
+const camShader = flat => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  uniforms: { eye: { value: new THREE.Vector3() }, axis: { value: new THREE.Vector3() }, reach: { value: new Float32Array(64) }, power: { value: 1 }, base: { value: 0 }, time: uniforms.time },
+  vertexShader: 'varying vec3 vW, vN; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
+  fragmentShader: `uniform vec3 eye, axis; uniform float reach[64], power, base, time; varying vec3 vW, vN;
+    void main(){ vec3 v = vW - eye; float d = length(v.xz), q = fract(atan(v.z, v.x) / 6.2831853 + 1.) * 64.; int i = int(q) % 64; float lim = min(reach[i], reach[(i + 1) % 64]) + .12;
+      if (d > lim || vW.y < base) discard;
+      ${flat ? `float a = acos(clamp(dot(normalize(v), axis), -1., 1.)); if (a > ${S.CAM_VIEW.toFixed(4)}) discard; float edge = smoothstep(${(S.CAM_VIEW - .035).toFixed(4)}, ${S.CAM_VIEW.toFixed(4)}, a);
+      gl_FragColor = vec4(vec3(1., .05, .03) * (.16 + .55 * edge) * power, 1.);` : `float e = pow(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 1.5); gl_FragColor = vec4(vec3(1., .06, .04) * e * .07 * power * exp(-length(v) * .12), 1.);`}
+    }` });
+const camParts = {}, camAim = new THREE.Vector3();
+function dropCams() { for (const c of G.cams) { scene.remove(c.head, c.arm, c.floor, c.cone); c.floor.material.dispose(); c.cone.material.dispose(); c.lens.material.dispose(); } G.cams = []; }
+function placeCams() { // None on the first night, then one on each floor, then two
+  dropCams(); const per = G.night < 2 ? 0 : G.night < 5 ? 1 : 2, count = {}; if (!per) return;
+  if (!camParts.body) {
+    const L = S.CAM_REACH * 1.1; camParts.body = new THREE.BoxGeometry(.15, .13, .34); camParts.hood = new THREE.BoxGeometry(.19, .02, .42); camParts.hood.translate(0, .08, .04); camParts.lens = new THREE.SphereGeometry(.045, 14, 10); camParts.lens.translate(0, 0, .18); camParts.arm = new THREE.CylinderGeometry(.025, .025, .5, 10); camParts.arm.translate(0, .25, 0);
+    camParts.cone = new THREE.ConeGeometry(Math.tan(S.CAM_VIEW) * L, L, 36, 1, true); camParts.cone.translate(0, -L / 2, 0); camParts.cone.rotateX(-Math.PI / 2); camParts.floor = new THREE.CircleGeometry(S.CAM_REACH, 48); camParts.floor.rotateX(-Math.PI / 2); camParts.shell = new THREE.MeshStandardMaterial({ color: 0x9a9da3, roughness: .5, metalness: .3 });
+  }
+  for (const spot of S.camSpots()) {
+    count[spot.l] = (count[spot.l] || 0) + 1; if (count[spot.l] > per) continue;
+    const c = S.makeCam(spot), M = camParts; c.head = new THREE.Group(); c.lens = new THREE.Mesh(M.lens, new THREE.MeshBasicMaterial({ color: 0xff2010 })); c.head.add(new THREE.Mesh(M.body, M.shell), new THREE.Mesh(M.hood, M.shell), c.lens); c.arm = new THREE.Mesh(M.arm, M.shell);
+    c.floor = new THREE.Mesh(M.floor, camShader(true)); c.cone = new THREE.Mesh(M.cone, camShader(false)); c.floor.renderOrder = 2; c.cone.renderOrder = 3; c.cone.frustumCulled = false;
+    c.head.position.set(c.x, c.y, c.z); c.arm.position.copy(c.head.position); c.cone.position.copy(c.head.position); c.floor.position.set(c.x, c.l * P + .03, c.z);
+    for (const m of [c.floor, c.cone]) { const u = m.material.uniforms; u.eye.value.set(c.x, c.y, c.z); u.base.value = c.l * P + .01; for (let i = 0; i < 64; i++) { const a = i / 64 * Math.PI * 2; u.reach.value[i] = S.castRay(c.l, c.x, c.z, Math.cos(a), Math.sin(a), S.CAM_REACH - .12); } }
+    scene.add(c.head, c.arm, c.floor, c.cone); G.cams.push(c);
+  }
+}
+function drawCams() {
+  for (const c of G.cams) {
+    const on = floorShown(c.l), a = c.face + c.side, k = Math.cos(c.down); c.head.visible = c.arm.visible = on; c.floor.visible = c.cone.visible = on && c.blind <= 0; if (!on) continue;
+    camAim.set(Math.cos(a) * k, -Math.sin(c.down), Math.sin(a) * k); c.head.rotation.set(c.down, Math.atan2(camAim.x, camAim.z), 0, 'YXZ'); c.cone.rotation.copy(c.head.rotation);
+    for (const m of [c.floor, c.cone]) { m.material.uniforms.axis.value.copy(camAim); m.material.uniforms.power.value = c.seen ? 1.7 + .5 * Math.sin(uniforms.time.value * 14) : 1; }
+    c.lens.material.color.setRGB(c.blind > 0 ? .05 : c.seen ? 4 : 1.6, .05, .03);
+  }
+}
+let nextAlert = 0;
+function stepCams() { // While a camera sees you, the guards on its floor are told where you are
+  const p = G.p; nextAlert -= DT; let told = false;
+  for (const c of G.cams) {
+    const before = c.hold; S.stepCam(c, p); if (c.seen && G.grace > 0) c.hold = 0;
+    if (c.hold >= .5 && before < .5) { A.beep({ x: c.x, y: c.y, z: c.z }, false); say(G.guards.some(g => g.l === c.l) ? 'A camera sees you! The guards are coming.' : 'A camera sees you!'); nextAlert = 0; }
+    if (c.hold >= .5 && nextAlert <= 0) { told = true; for (const g of G.guards) if (g.l === c.l && g.stun <= 0) S.alertTo(g, p); }
+  }
+  if (told) nextAlert = .5;
+}
+
 /* ---------- A night ---------- */
 const here = () => ({ x: G.p.x, y: G.p.y, z: G.p.z, l: G.p.l });
 // A different map each run. Newcomers start on one floor; after that all four come up, shuffled, before any repeats
@@ -215,7 +263,7 @@ function startNight() {
   lootObj.clear(); const o = prop(G.loot[0], G.loot[2], 'max'); o.position.y = 1.06; lootObj.add(o); lootObj.position.set(G.block.x, G.block.y, G.block.z); lootObj.visible = true;
   for (const g of G.demo || []) dropBody(g); G.demo = null;
   for (const g of G.guards) if (!g.body) addBody(g);
-  G.active = G.guards; world.setExit(n.exit, false);
+  G.active = G.guards; world.setExit(n.exit, false); placeCams();
   $('iMap').hidden = G.night > 1; $('iMap').textContent = `${S.MAP.name}, ${S.LEVELS} ${S.LEVELS === 1 ? 'floor' : 'floors'}`; $('iNight').textContent = 'Night ' + G.night; $('iName').textContent = G.loot[1];
   $('iJoke').textContent = G.night === 1 ? 'No guards yet, but the alarm is set: two minutes to take it, one more to get out.' : G.night === 2 ? 'The museum hired a guard. It is you, from last night.' : G.night === 3 ? 'New gadget: guard goggles. They show every guard, even through walls.' : pick(JOKES);
   hireCard(G.night > 1); say(''); show('intro'); hud(); if (G.night > 1) A.door();
@@ -229,7 +277,7 @@ function newGame() {
   keys.clear(); A.start(); lock();
   if (built) return run();
   // Let the loading screen appear before the building work, which takes a moment
-  opening = true; G.mode = 'load'; G.active = []; G.seenBy = null; G.reveal = 0; const n = nextMap(); $('bar').style.width = '60%'; $('loadText').textContent = `Opening ${S.MAPS[n].name}`; show('loading');
+  opening = true; G.mode = 'load'; G.active = []; dropCams(); G.seenBy = null; G.reveal = 0; const n = nextMap(); $('bar').style.width = '60%'; $('loadText').textContent = `Opening ${S.MAPS[n].name}`; show('loading');
   setTimeout(() => { try { S.useMap(n); buildWorld(scene); run(); } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; $('crash').hidden = false; } opening = false; }, 60);
 }
 function run() { built = false; store.set('map', G.map); store.set('bag', G.bag); startNight(); if (document.hidden) pause(); }
@@ -285,6 +333,7 @@ function step() {
     if (S.sees(g, p, range)) { const r = 1 / (.45 + d / 10); if (r > rise) { rise = r; by = g; } }
     if (run && p.speed > 3.6 && d <= S.HEAR && open && S.hear(g, p)) say(`Guard from night ${g.night}: “Who's there?”`);
   }
+  stepCams();
   if (rise) { if (G.meter === 0) A.spotted(); G.meter += rise * DT; G.seenBy = by; if (G.meter >= 1) return caught(by, 'light'); }
   else { G.meter = Math.max(0, G.meter - DT * .7); if (!G.meter) G.seenBy = null; }
   G.smokeRest = Math.max(0, G.smokeRest - DT); G.gogRest = Math.max(0, G.gogRest - DT);
@@ -308,6 +357,7 @@ function begin() { if (G.mode !== 'intro') return; G.mode = 'play'; show(null); 
 function useSmoke() {
   if (G.mode !== 'play' || !G.smoke || G.smokeRest > 0) return; G.smoke--; G.smokeRest = SMOKE_REST; G.meter = 0; G.seenBy = null; A.smoke(); hud();
   G.guards.forEach(g => { if (S.dist(g, G.p) < 9 && S.clear(g, G.p)) { g.stun = 5; A.cough({ x: g.x, y: g.y + 1.6, z: g.z }); say(`Guard from night ${g.night}: “Cough! Not my own smoke bomb!”`); } });
+  for (const c of G.cams) if (c.l === G.p.l && Math.hypot(c.x - G.p.x, c.z - G.p.z) < 9) c.blind = 5;
   for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(G.p.x, G.p.y + .4, G.p.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
 }
 function useGoggles() { if (G.mode !== 'play' || !G.goggles || G.reveal > 0 || G.gogRest > 0) return; G.goggles--; G.reveal = 10; A.goggles(true); hud(); }
@@ -397,7 +447,7 @@ function coach() {
       else if (off > 40) h = 'The gold arrow at the top points to the treasure. Turn until it is in the middle.';
       else h = 'Head for the treasure. If a wall is in the way, walk around it.';
     } else if (G.has && G.night < 4) h = up ? `The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'Follow the green arrow to the exit.';
-    else if (G.night === 2) h = G.clock < 9 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 20 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get three a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get three a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
+    else if (G.night === 2) h = G.clock < 8 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 16 ? 'Stay out of the red areas too. Security cameras follow you and call the guards.' : G.clock < 25 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get three a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get three a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
     else if (G.night === 3 && (G.goggles === USES || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get three a night.' : 'Press Q for goggles that show every guard for 10 seconds. You get three a night.';
   }
   if (G.lastHint !== h) { G.lastHint = h; $('hint').textContent = h; }
@@ -478,7 +528,7 @@ function frameWorld(dt) {
   if (G.mode === 'play') gear();
   // Guards
   for (const g of G.active || []) drawGuard(g, G.mode === 'pause' ? 0 : dt, G.mode === 'caught' && G.grabbed && g === G.caughtBy);
-  if (G.active) assignLights();
+  drawCams(); if (G.active) assignLights();
   // Treasure and exit
   if (!title) {
     lootObj.rotation.y = G.time * .7; lootObj.position.y = G.block.y + Math.sin(G.time * 1.7) * .02 + .05; lootLight.position.set(G.block.x, G.block.y + 2.1, G.block.z); lootLight.intensity = G.has || !floorShown(G.block.l) ? 0 : 3.2; exitLight.intensity = G.has && floorShown(G.exit[4]) ? 5 : 0; pedestal.visible = floorShown(G.block.l); lootObj.visible = pedestal.visible && !G.has; const E = world.doors.find(d => d.D === G.exit); if (E) exitLight.position.set(E.x + E.n[0] * .6, E.y + 3.1, E.z + E.n[2] * .6);
@@ -541,5 +591,5 @@ async function boot() {
     show('title'); hud(); requestAnimationFrame(frame);
   } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; }
 }
-window.OWE = { G, S, opts, cam, floorShown, openMap(n) { for (const g of G.guards) dropBody(g); G.guards = []; S.useMap(n); buildWorld(scene); G.map = n; G.night = 1; startNight(); }, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
+window.OWE = { G, S, opts, stepCams, cam, floorShown, openMap(n) { for (const g of G.guards) dropBody(g); G.guards = []; S.useMap(n); buildWorld(scene); G.map = n; G.night = 1; startNight(); }, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
 boot();

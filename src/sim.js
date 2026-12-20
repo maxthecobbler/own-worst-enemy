@@ -319,20 +319,31 @@ export function hear(g, p) {
   const c = g.check;
   if (c && c.stage === 'go' && dist(c, p) < 0.4) return false;
   g.trail.push({ x: g.x, y: g.y, z: g.z, l: g.l }); // Every stretch walked is remembered, so the way back never crosses a wall
-  g.check = { stage: 'go', x: p.x, y: p.y, z: p.z, l: p.l, t: LOOK, base: 0 };
+  g.check = { stage: 'go', x: p.x, y: p.y, z: p.z, l: p.l, t: LOOK, base: 0, far: c && c.far };
   return !c || c.stage !== 'go';
+}
+// The tiles to walk through between two points, leaving out the ones they stand on
+function between(a, b) {
+  const to = nodeOf(b), d = bfs(to), out = []; let k = nodeOf(a);
+  while (d[k] > 1) { k = near[k].find(n => d[n] === d[k] - 1); out.push(spotOf(k)); }
+  return out;
+}
+// A camera has seen someone at p: walk there, however many corners it takes
+export function alertTo(g, p) {
+  if (!g.trail.length) g.trail.push({ x: g.x, y: g.y, z: g.z, l: g.l });
+  g.check = { stage: 'go', x: p.x, y: p.y, z: p.z, l: p.l, t: LOOK, base: 0, far: true, path: between(g, p) };
 }
 function investigate(g, speed) { // Go to the noise, look left and right, walk back. Returns the direction to face.
   const c = g.check;
   if (c.stage === 'look') {
     c.t -= DT;
-    if (c.t <= 0) c.stage = 'back';
+    if (c.t <= 0) { c.stage = 'back'; if (c.far) { const home = g.trail[0]; g.trail = [home, ...between(g, home).reverse()]; } }
     return c.base + Math.sin((1 - c.t / LOOK) * Math.PI * 2) * 1.1;
   }
-  const to = c.stage === 'go' ? c : g.trail[g.trail.length - 1], dx = to.x - g.x, dz = to.z - g.z, d = Math.hypot(dx, dz), move = speed * 1.2 * DT;
+  const via = c.stage === 'go' && c.path && c.path.length, to = via ? c.path[0] : c.stage === 'go' ? c : g.trail[g.trail.length - 1], dx = to.x - g.x, dz = to.z - g.z, d = Math.hypot(dx, dz), move = speed * 1.2 * DT;
   if (d <= move) {
     g.x = to.x; g.z = to.z; g.l = to.l; settle(g);
-    if (c.stage === 'go') { c.stage = 'look'; c.base = g.ang; }
+    if (via) c.path.shift(); else if (c.stage === 'go') { c.stage = 'look'; c.base = g.ang; }
     else { g.trail.pop(); if (!g.trail.length) g.check = null; }
     return g.ang;
   }
@@ -365,6 +376,47 @@ export function sees(g, o, range) {
   if ((dx * Math.cos(g.ang) + dz * Math.sin(g.ang)) / d < Math.cos(HALF)) return false;
   if (Math.abs(Math.atan2(o.y - g.y, d) - tilt(g)) > HALF) return false;
   return clear(g, o);
+}
+
+/* Security cameras: a 45 degree view, turning 170 degrees side to side and 90 degrees up and down */
+export const CAM_VIEW = Math.PI / 8 /* half of 45 degrees */, CAM_SIDE = 85 * Math.PI / 180, CAM_DOWN = Math.PI / 2, CAM_REACH = 12, CAM_Y = 3.3;
+export function camSpots() { // Two corners on each floor: the ones that look over the most space
+  const out = [];
+  for (let l = 0; l < LEVELS; l++) {
+    const all = [];
+    for (let r = 1; r < ROWS - 1; r++) for (let c = 1; c < COLS - 1; c++) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      if (tile(l, c, r) !== '.' || tile(l, c + sx, r) !== '#' || tile(l, c, r + sz) !== '#') continue;
+      const x = mid(c) + sx * (T / 2 - 0.32), z = mid(r) + sz * (T / 2 - 0.32), face = Math.atan2(-sz, -sx); let area = 0;
+      for (let i = -8; i <= 8; i++) area += castRay(l, x, z, Math.cos(face + i * 0.09), Math.sin(face + i * 0.09), CAM_REACH);
+      all.push({ x, z, l, y: l * P + CAM_Y, face, area });
+    }
+    all.sort((a, b) => b.area - a.area); const first = all[0]; if (!first) continue;
+    out.push(first); const second = all.find(a => Math.hypot(a.x - first.x, a.z - first.z) > 5 * T); if (second) out.push(second);
+  }
+  return out;
+}
+export const makeCam = s => ({ ...s, side: 0, down: 0.62, phase: Math.random() * 6, blind: 0, hold: 0, lost: 9, seen: false });
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+export function camSees(cam, p) { // Judged by the feet, so it matches the red area on the floor
+  if (cam.blind > 0 || p.l !== cam.l || stairOf(p)) return false;
+  const dx = p.x - cam.x, dz = p.z - cam.z, d = Math.hypot(dx, dz), dy = p.y - cam.y, a = cam.face + cam.side, n = Math.hypot(d, dy);
+  if (d > CAM_REACH) return false;
+  if (((dx * Math.cos(a) + dz * Math.sin(a)) * Math.cos(cam.down) - dy * Math.sin(cam.down)) / n < Math.cos(CAM_VIEW)) return false;
+  return d < 0.05 || (castRay(cam.l, cam.x, cam.z, dx / d, dz / d, d) >= d && rayFloor === cam.l);
+}
+export function stepCam(cam, p) {
+  if (cam.blind > 0) { cam.blind -= DT; cam.seen = false; cam.hold = 0; return false; }
+  cam.seen = camSees(cam, p); let side, down = 0.62, speed = 0.6;
+  if (cam.seen) {
+    cam.hold += DT; cam.lost = 0; speed = 1.7;
+    side = wrap(Math.atan2(p.z - cam.z, p.x - cam.x) - cam.face); down = Math.atan2(cam.y - p.y, Math.hypot(p.x - cam.x, p.z - cam.z));
+  } else {
+    cam.hold = 0; cam.lost += DT; if (cam.lost < 1.5) return false; // Waits a moment where it lost you
+    side = CAM_SIDE * Math.sin(cam.phase); if (Math.abs(side - cam.side) < 0.05) cam.phase += DT * 0.28;
+  }
+  const go = (from, to) => from + Math.max(-speed * DT, Math.min(speed * DT, to - from));
+  cam.side = Math.max(-CAM_SIDE, Math.min(CAM_SIDE, go(cam.side, side))); cam.down = Math.max(0, Math.min(CAM_DOWN, go(cam.down, down)));
+  return cam.seen;
 }
 
 /* Building a night */
