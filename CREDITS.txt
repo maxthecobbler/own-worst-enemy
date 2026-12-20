@@ -1,0 +1,139 @@
+OWN WORST ENEMY: CREDITS
+Made by Max Shoemaker with Claude Code for the Family Vibe-Coding Competition, December 2026.
+
+3D SCANS AND TEXTURES: Poly Haven (polyhaven.com), CC0
+Models: Chandelier_03, Ukulele_01, WetFloorSign_01, alarm_clock_01, antique_ceramic_vase_01, baseball_01, boombox, brass_vase_01, bronze_whale_statue, bull_head, carrot_cake, carved_wooden_elephant, ceramic_vase_02, concrete_cat_statue, croissant, fishermans_hat, garden_gnome, gothic_statue, horse_statue_01, lemon, lion_head, mantel_clock_01, marble_bust_01, plunger, rubber_boots, rubber_duck_toy, vintage_grandfather_clock_01, wooden_spoon, yellow_onion
+Textures: floor_tiles_06, herringbone_parquet, rectangular_parquet, marble_01, painted_plaster_wall, wooden_panels, dark_paneled_wood, floral_jacquard, velour_velvet
+
+PAINTINGS: Art Institute of Chicago open access (artic.edu), public domain
+- Walter Shirlaw, Self-Portrait, 1878
+- Follower of Frans Hals, Portrait of an Artist, 1644
+- Quentin Massys, Portrait of a Man with a Pink, 1500–10
+- Jules Dupré, Barks Fleeing Before the Storm, 1870–75
+- Alessandro Allori, Francesco de' Medici, c. 1560
+- Pieter Claesz, Still Life, c. 1625
+- William Michael Harnett, Just Dessert, 1891
+- Hubert Robert, The Old Temple, 1787/88
+- Hubert Robert, The Landing Place, 1788
+- Jacob van Ruisdael, Landscape with the Ruins of the Castle of Egmond, 1650–55
+- Adriaen van der Spelt, Trompe-l'Oeil Still Life with a Flower Garland and a Curtain, 1658
+- George Inness, A Marine, c. 1874–75
+- Nicolas de Largillière, Self-Portrait, c. 1725
+- Vincent van Gogh, Self-Portrait, 1887
+- Henri Fantin-Latour, Édouard Manet, 1867
+- Jacques Louis David, Madame François Buron, 1769
+- Francisco José de Goya y Lucientes, Portrait of General José Manuel Romero, c. 1810
+- Thomas Cole, Distant View of Niagara Falls, 1830
+- Workshop of Rembrandt van Rijn, Young Woman at an Open Half-Door, 1645
+- Thomas Birch, Capture of the Tripoli by the Enterprise, 1806–12
+- Joseph Mallord William Turner, Valley of Aosta: Snowstorm, Avalanche, and Thunderstorm, 1836–37
+- Georges Seurat, A Sunday on La Grande Jatte — 1884, 1884–86, border added 1888–89
+- Claude Monet, Water Lilies, 1906
+- De Scott Evans, The Irish Question, 1880s
+- John Jackson, Portrait of the Artist, c. 1820–30
+- Pierre-Auguste Renoir, Alfred Sisley, 1876
+- Joseph Wright of Derby, The Gulf of Salerno, 1783–85
+- Severin Roesen, An Abundance of Fruit, c. 1860
+
+SOUNDS: Freesound (freesound.org), all CC0
+- male-foot-walk-marble-stereo.aif by ragamuffin, freesound.org/s/118985
+- Footsteps, Tile, Male Sneakers, Slow Pace.wav by SpliceSound, freesound.org/s/170506
+- Closeup Thunder Strike 01 by loganzsound, freesound.org/s/840628
+- thunder.wav by guitarguy1985, freesound.org/s/87963
+- Thunder (close up) by Martineerok, freesound.org/s/264826
+- Distant Thunder 4 by Fission9, freesound.org/s/581125
+- Thunder, single long rolling, distant, light rain, TORONTO, 2011.wav by TRP, freesound.org/s/577315
+- thunder.rumble.ogg by xUMR, freesound.org/s/486557
+- Rain from Indoors - Perfect loop by samesamesame, freesound.org/s/242889
+- rain against window 2 by bastipictures, freesound.org/s/243781
+- Grandfather clock.wav by Ryding, freesound.org/s/125968
+- Wood Creak Single V1 by Rudmer_Rotteveel, freesound.org/s/502505
+- Wood Creak Single V2 by Rudmer_Rotteveel, freesound.org/s/502504
+- Wood Creak Single V3 by Rudmer_Rotteveel, freesound.org/s/502511
+- Creaking wood floor.wav by Lynnjamin, freesound.org/s/680116
+- Triple Cough by qubodup, freesound.org/s/743358
+- Cough 2 by randbsoundbites, freesound.org/s/804885
+- Coughing Fit Young Male 02 by loganzsound, freesound.org/s/852787
+- Heartbeat 97 BPM by Cloud-10, freesound.org/s/688735
+- Torch Click 2 by BenjaminNelan, freesound.org/s/410360
+- flashlightClick by quetum, freesound.org/s/770346
+- Smoke Bomb by vckhaze, freesound.org/s/332602
+- S23-13 Carbon dioxide fire extinguisher; long blast.wav by craigsmith, freesound.org/s/676004
+- Heavy Door Open Close by BennettFilmTeacher, freesound.org/s/473797
+- Fabric_Foley_1 by Mediasaur, freesound.org/s/789038
+- Music Box 2 (G) by sonically_sound, freesound.org/s/625234
+- Night vision goggles by hotpin7, freesound.org/s/818509
+- Dissonant Sting 1 by nomiqbomi, freesound.org/s/578362
+- Metal Spring Pluck (Horror/Suspense Sting) by Za-Games, freesound.org/s/540213
+- Gasp Male by bertiehs, freesound.org/s/271245
+- MusicBox Swan Lake (Tchaikovsky) by ST303, freesound.org/s/171046
+- Abandoned Basement Drone by Ixwolf, freesound.org/s/803970
+
+GUARD MODEL AND ANIMATIONS: Microsoft Rocketbox Avatar Library (thief mask added)
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+THREE.JS
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+MESHOPTIMIZER
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
