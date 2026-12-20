@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as S from './sim.js';
 import { loadAll, models, textures, clips, prop } from './assets.js';
-import { buildWorld, cull, world, uniforms, reflections, windowsAt, clocks, H } from './world.js';
+import { buildWorld, cull, floorShown, world, uniforms, reflections, windowsAt, clocks } from './world.js';
 import { makePost } from './post.js';
 import * as A from './audio.js';
-const { DT, T, mid, pick } = S, $ = id => document.getElementById(id);
+const { DT, T, H, P, mid, pick } = S, $ = id => document.getElementById(id);
 
 const LOOT = [['rubber_duck_toy', 'The Rubber Duck of Destiny', .30], ['garden_gnome', 'Gerald, Lord of the Gnomes', .46], ['croissant', 'The 400-Year-Old Croissant', .30], ['carrot_cake', 'A Birthday Cake From 1806', .34], ['plunger', 'The Royal Plunger', .46],
   ['rubber_boots', "Napoleon's Rain Boots", .38], ['alarm_clock_01', 'The Clock That Is Always Late', .28], ['boombox', "Beethoven's Boombox", .46], ['wooden_spoon', 'The Spoon That Saw Everything', .40], ['lemon', 'The Cursed Lemon', .18],
@@ -15,13 +15,14 @@ const MUTTER = ["I'd never go that way.", 'This hat is too big.', 'This route fe
 const JOKES = ["The museum's new guard looks oddly familiar.", 'They hired the only applicant. It was you.', 'Your references were excellent. You wrote them.', 'The new guard knows all your tricks.', 'You should have read that job contract.', 'Another night, another you.'];
 const HEADS = ['Local Thief Arrests Self', 'Burglar Outsmarted by Burglar', '“I Saw Me Coming,” Says Guard', 'Guard and Thief Share Birthday, Face', 'Thief Caught Red-Handed by Own Hands', 'Suspect Looks “Very Handsome,” Says Identical Guard'];
 
-const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, z: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [] };
+const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [] };
 const store = { get(k, d) { try { const v = localStorage.getItem('owe3d-' + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('owe3d-' + k, v); } catch (e) {} } };
 G.best = Number(store.get('best', 0)) || 0;
 const touch = matchMedia('(pointer: coarse)').matches;
 const opts = { scares: store.get('scares', '1') === '1', bright: Number(store.get('bright', 1)) || 1, high: store.get('high', touch ? '0' : '1') === '1' };
 
 /* ---------- Renderer ---------- */
+const cam = { x: 0, y: 0, z: 0, l: 0 }; // Where the camera stands, for the rules: floor and height of its feet
 let renderer, scene, camera, post, torch, bounce, hemi, exitLight, lootLight, viewTorch, dust, smokeTex, ratio = 1, lootObj, pedestal;
 const pool = []; // Real lights shared by the nearest guards
 const CAM_H = 1.64;
@@ -59,7 +60,7 @@ function setup() {
   camera = new THREE.PerspectiveCamera(72, 1, .04, 90); camera.rotation.order = 'YXZ'; scene.add(camera);
 }
 function buildScene() {
-  buildWorld(scene);
+  S.useMap(nextMap()); buildWorld(scene);
   scene.environment = reflections(renderer);
   hemi = new THREE.HemisphereLight(0x8fb0e8, 0x2a2a38, .1); scene.add(hemi);
   const ck = cookie();
@@ -101,15 +102,15 @@ const beamGeo = (() => { const L = S.RANGE_LIT, g = new THREE.ConeGeometry(Math.
 function beamMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { time: uniforms.time, reach: { value: new Float32Array(16).fill(S.RANGE_LIT) }, power: { value: 1 }, tint: { value: new THREE.Color(.75, .85, 1) } },
+    uniforms: { time: uniforms.time, reach: { value: new Float32Array(16).fill(S.RANGE_LIT) }, power: { value: 1 }, tint: { value: new THREE.Color(.75, .85, 1) }, low: { value: 0 }, high: { value: H } },
     vertexShader: 'varying vec3 vL, vW, vN; void main(){ vL = position; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float time, power, reach[16]; uniform vec3 tint; varying vec3 vL, vW, vN;
+    fragmentShader: `uniform float time, power, low, high, reach[16]; uniform vec3 tint; varying vec3 vL, vW, vN;
       float h(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float ns(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y), mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
       void main(){
         float a = atan(vL.x, max(vL.z, .001)), d = length(vL.xz); float q = clamp((a / ${S.HALF.toFixed(3)} * .5 + .5) * 15., 0., 15.); int i = int(q); float lim = i < 15 ? mix(reach[i], reach[i + 1], fract(q)) : reach[15];
         float edge = pow(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 1.6);
-        float f = smoothstep(lim, lim - .5, d) * exp(-d * .15) * smoothstep(${S.RANGE_LIT.toFixed(1)}, ${(S.RANGE_LIT * .78).toFixed(1)}, d) * smoothstep(.02, .5, vW.y) * smoothstep(5.2, 4.2, vW.y);
+        float f = smoothstep(lim, lim - .5, d) * exp(-d * .15) * smoothstep(${S.RANGE_LIT.toFixed(1)}, ${(S.RANGE_LIT * .78).toFixed(1)}, d) * smoothstep(low + .02, low + .5, vW.y) * smoothstep(high, high - 1., vW.y);
         f *= .55 + .7 * ns(vW * 1.4 + vec3(time * .12, -time * .05, 0.)); f *= smoothstep(.0, .6, distance(cameraPosition, vW));
         gl_FragColor = vec4(tint * edge * f * power * .17, 1.);
       }` });
@@ -154,70 +155,85 @@ function pointBone(bone, child, dir) { // Turns a bone so it points a given way 
 }
 const arm = V();
 function drawGuard(g, dt, close) {
-  const b = g.body, fx = Math.cos(g.ang), fz = Math.sin(g.ang), far = Math.hypot(g.x - camera.position.x, g.z - camera.position.z), stunned = g.stun > 0;
-  b.root.position.set(g.x, 0, g.z); b.root.rotation.y = Math.atan2(fx, fz);
+  const b = g.body, fx = Math.cos(g.ang), fz = Math.sin(g.ang), far = S.dist(g, cam), tip = S.tilt(g), fy = Math.sin(tip), stunned = g.stun > 0;
+  b.root.position.set(g.x, g.y, g.z); b.root.rotation.y = Math.atan2(fx, fz);
   const state = stunned ? 'cough' : g.moving ? 'walk' : 'look';
   for (const n in b.w) { b.w[n] = close ? (n === 'walk' ? 1 : 0) : b.w[n] + ((n === state ? 1 : 0) - b.w[n]) * Math.min(1, dt * 7); b.act[n].setEffectiveWeight(b.w[n]); }
   b.act.walk.timeScale = close ? 0 : (g.moving || 1.4) / 1.4; if (close) b.act.walk.time = .27;
-  const show = close || far < 3 || (far < 34 && [0, -.9, .9].some(o => S.clear(camera.position.x, camera.position.z, g.x - fz * o, g.z + fx * o))); const seen = G.reveal > 0; b.root.visible = show || seen; b.lamp.visible = show; for (const m of b.skin) m.visible = show; for (const m of b.ghost) m.visible = seen;
-  b.dir.set(fx, close ? .0 : -.06, fz).normalize();
+  const show = close || (far < 3 && g.l === cam.l) || (far < 34 && floorShown(g.l) && [0, -.9, .9].some(o => S.clear(cam, o ? S.settle({ x: g.x - fz * o, z: g.z + fx * o, l: g.l }) : g))); const seen = G.reveal > 0; b.root.visible = show || seen; b.lamp.visible = show; for (const m of b.skin) m.visible = show; for (const m of b.ghost) m.visible = seen;
+  b.dir.set(fx * Math.cos(tip), close ? .0 : fy - .06, fz * Math.cos(tip)).normalize();
   if (show || seen) {
     b.mixer.update(dt); b.root.updateMatrixWorld(true);
     const rx = -fz, rz = fx; // The guard's right-hand side
     if (!stunned) {
       pointBone(b.b.Bip01_R_UpperArm, b.b.Bip01_R_Forearm, arm.set(fx * .42 + rx * .28, -.86, fz * .42 + rz * .28));
-      pointBone(b.b.Bip01_R_Forearm, b.b.Bip01_R_Hand, arm.set(fx - rx * .12, close ? .35 : .16, fz - rz * .12));
+      pointBone(b.b.Bip01_R_Forearm, b.b.Bip01_R_Hand, arm.set(fx - rx * .12, close ? .35 : .16 + fy, fz - rz * .12));
     }
     b.b.Bip01_R_Hand.getWorldPosition(b.pos); b.pos.addScaledVector(b.dir, .12); b.pos.y += .02;
-    b.lamp.position.copy(b.pos); b.lamp.position.y -= .03; b.lamp.rotation.set(0, Math.atan2(b.dir.x, b.dir.z), 0); b.pos.addScaledVector(b.dir, .12);
-  } else b.pos.set(g.x + fx * .4, 1.25, g.z + fz * .4);
-  const on = !stunned && !close;
-  b.beam.visible = on; b.glow.visible = !stunned;
+    b.lamp.position.copy(b.pos); b.lamp.position.y -= .03; b.lamp.rotation.set(-tip, Math.atan2(b.dir.x, b.dir.z), 0, 'YXZ'); b.pos.addScaledVector(b.dir, .12);
+  } else b.pos.set(g.x + fx * .4, g.y + 1.25, g.z + fz * .4);
+  const lit = floorShown(g.l), on = !stunned && !close && lit;
+  b.beam.visible = on; b.glow.visible = !stunned && lit;
   if (on) {
     b.beam.position.copy(b.pos); b.beam.lookAt(v1.copy(b.pos).add(b.dir));
-    const u = b.beam.material.uniforms; for (let i = 0; i < 16; i++) { const a = g.ang - (i / 15 * 2 - 1) * S.HALF; u.reach.value[i] = S.castRay(g.x, g.z, Math.cos(a), Math.sin(a), S.RANGE_LIT); }
+    const u = b.beam.material.uniforms, st = S.stairOf(g); u.low.value = (st ? st.l : g.l) * P; u.high.value = (st ? st.l + 1 : g.l) * P + H; for (let i = 0; i < 16; i++) { const a = g.ang - (i / 15 * 2 - 1) * S.HALF; u.reach.value[i] = S.castRay(g.l, g.x, g.z, Math.cos(a), Math.sin(a), S.RANGE_LIT); }
     u.power.value = g === G.seenBy ? 1.6 : 1;
   }
   v1.copy(camera.position).sub(b.pos); const dist = v1.length(); const facing = Math.max(0, v1.normalize().dot(b.dir));
   b.glow.position.copy(b.pos); const gl = .18 + Math.pow(facing, 14) * Math.min(3.2, .5 + dist * .22); b.glow.scale.setScalar(close ? .25 : gl); b.glow.material.opacity = .25 + .75 * Math.pow(facing, 5);
 }
 function assignLights() { // The closest guards get real, shadow-casting light
-  const list = G.active.filter(g => g.stun <= 0).map(g => { const d = Math.hypot(g.x - camera.position.x, g.z - camera.position.z), along = Math.max(0, Math.min(S.RANGE_LIT * .8, (camera.position.x - g.x) * Math.cos(g.ang) + (camera.position.z - g.z) * Math.sin(g.ang))), mx = g.x + Math.cos(g.ang) * along, mz = g.z + Math.sin(g.ang) * along; return [g, Math.min(d, Math.hypot(mx - camera.position.x, mz - camera.position.z)) - (pool.some(p => p.g === g) ? 1.2 : 0)]; }).sort((a, b) => a[1] - b[1]).slice(0, pool.length).map(x => x[0]);
+  const list = G.active.filter(g => g.stun <= 0 && floorShown(g.l)).map(g => { const d = S.dist(g, cam), along = Math.max(0, Math.min(S.RANGE_LIT * .8, (camera.position.x - g.x) * Math.cos(g.ang) + (camera.position.z - g.z) * Math.sin(g.ang))), mx = g.x + Math.cos(g.ang) * along, mz = g.z + Math.sin(g.ang) * along; return [g, Math.min(d, Math.hypot(mx - camera.position.x, mz - camera.position.z)) - (pool.some(p => p.g === g) ? 1.2 : 0)]; }).sort((a, b) => a[1] - b[1]).slice(0, pool.length).map(x => x[0]);
   for (const p of pool) if (!list.includes(p.g)) p.g = null;
   for (const g of list) if (!pool.some(p => p.g === g)) pool.find(p => !p.g).g = g;
   for (const p of pool) {
     const l = p.light, g = p.g; if (!g) { l.intensity = 0; l.shadow.autoUpdate = false; continue; }
     l.shadow.autoUpdate = true;
-    if (G.mode === 'caught' && g === G.caughtBy && G.grabbed) { l.position.set(g.x + Math.cos(g.ang) * .42, 1.05, g.z + Math.sin(g.ang) * .42); l.target.position.set(g.x, 1.66, g.z); l.intensity = 3.4; l.distance = 6; }
-    else { l.position.copy(g.body.pos); l.target.position.copy(g.body.pos).add(g.body.dir); l.intensity = 260; l.distance = opts.high ? 26 : S.castRay(g.x, g.z, Math.cos(g.ang), Math.sin(g.ang), 20) + 1; }
+    if (G.mode === 'caught' && g === G.caughtBy && G.grabbed) { l.position.set(g.x + Math.cos(g.ang) * .42, g.y + 1.05, g.z + Math.sin(g.ang) * .42); l.target.position.set(g.x, g.y + 1.66, g.z); l.intensity = 3.4; l.distance = 6; }
+    else { l.position.copy(g.body.pos); l.target.position.copy(g.body.pos).add(g.body.dir); l.intensity = 260; l.distance = opts.high ? 26 : S.castRay(g.l, g.x, g.z, Math.cos(g.ang), Math.sin(g.ang), 20) + 1; }
   }
 }
 
 /* ---------- A night ---------- */
+const here = () => ({ x: G.p.x, y: G.p.y, z: G.p.z, l: G.p.l });
+// A different map each run. Newcomers start on one floor; after that all four come up, shuffled, before any repeats
+function nextMap() {
+  const n = S.MAPS.length, last = Number(store.get('map', -1)); let bag = String(store.get('bag', '')).split('').map(Number).filter(i => i < n);
+  if (last < 0 && !bag.length) { G.bag = [1, 2, 3].sort(() => Math.random() - .5).join(''); return G.map = 0; }
+  if (!bag.length) { bag = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag[0] === (G.map ?? last)) bag.push(bag.shift()); }
+  G.map = bag.shift(); G.bag = bag.join(''); return G.map;
+}
 function startNight() {
   const n = S.buildNight(G.guards, G.night);
   Object.assign(G, { mode: 'intro', timer: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, introLen: G.night === 1 ? 4.2 : G.night === 2 ? 6 : 4.4, looked: 0, walked: 0, ran: 0, clock: 0, why: '', ent: n.ent, exit: n.exit, tre: n.tre, beatable: !!n.ok, has: false, smoke: true, goggles: G.night >= 3, reveal: 0, meter: 0, grace: S.GRACE, seenBy: null, caughtBy: null, grabbed: false, nextTalk: 6, caption: 0, clouds: G.clouds, pulse: 0, shock: 0, torch: true });
   G.loot = LOOT[G.order[(G.night - 1) % LOOT.length]];
-  const p = G.p; Object.assign(p, { x: mid(n.ent[0]), z: mid(n.ent[1]), pitch: 0, walk: 0, speed: 0 }); p.yaw = Math.atan2(n.ent[2], n.ent[3]); // Back to the door
-  G.rec = [{ x: p.x, z: p.z }]; G.grabAt = 0;
-  G.block = { x: mid(n.tre[0]), z: mid(n.tre[1]), r: .36 };
-  pedestal.visible = true; pedestal.position.set(G.block.x, 0, G.block.z);
-  lootObj.clear(); const o = prop(G.loot[0], G.loot[2], 'max'); o.position.y = 1.06; lootObj.add(o); lootObj.position.set(G.block.x, 0, G.block.z); lootObj.visible = true;
+  const p = G.p; Object.assign(p, { x: mid(n.ent[0]), y: n.ent[4] * P, z: mid(n.ent[1]), l: n.ent[4], pitch: 0, walk: 0, speed: 0 }); p.yaw = Math.atan2(n.ent[2], n.ent[3]); // Back to the door
+  G.rec = [here()]; G.grabAt = 0; stairsTo = null;
+  G.block = { x: mid(n.tre[0]), y: n.tre[4] * P, z: mid(n.tre[1]), l: n.tre[4], r: .36 };
+  pedestal.visible = true; pedestal.position.set(G.block.x, G.block.y, G.block.z);
+  lootObj.clear(); const o = prop(G.loot[0], G.loot[2], 'max'); o.position.y = 1.06; lootObj.add(o); lootObj.position.set(G.block.x, G.block.y, G.block.z); lootObj.visible = true;
   for (const g of G.demo || []) dropBody(g); G.demo = null;
   for (const g of G.guards) if (!g.body) addBody(g);
   G.active = G.guards; world.setExit(n.exit, false);
-  $('iNight').textContent = 'Night ' + G.night; $('iName').textContent = G.loot[1];
+  $('iMap').hidden = G.night > 1; $('iMap').textContent = `${S.MAP.name}, ${S.LEVELS} ${S.LEVELS === 1 ? 'floor' : 'floors'}`; $('iNight').textContent = 'Night ' + G.night; $('iName').textContent = G.loot[1];
   $('iJoke').textContent = G.night === 1 ? 'No guards yet. Remember how you get out: tomorrow, a guard will walk the same way.' : G.night === 2 ? 'The museum hired a guard. It is you, from last night.' : G.night === 3 ? 'New gadget: guard goggles. They show every guard, even through walls.' : pick(JOKES);
   hireCard(G.night > 1); say(''); show('intro'); hud(); if (G.night > 1) A.door();
 }
+let built = true, opening = false; // Whether the map on show is fresh: the one behind the title screen is used for the first run
 function newGame() {
+  if (opening) return;
   for (const g of G.guards) dropBody(g);
   Object.assign(G, { night: 1, score: 0, guards: [], haul: [], newBest: false });
   G.order = LOOT.map((_, i) => i); for (let i = G.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [G.order[i], G.order[j]] = [G.order[j], G.order[i]]; }
-  keys.clear(); A.start(); lock(); startNight();
+  keys.clear(); A.start(); lock();
+  if (built) return run();
+  // Let the loading screen appear before the building work, which takes a moment
+  opening = true; G.mode = 'load'; G.active = []; G.seenBy = null; G.reveal = 0; const n = nextMap(); $('bar').style.width = '60%'; $('loadText').textContent = `Opening ${S.MAPS[n].name}`; show('loading');
+  setTimeout(() => { try { S.useMap(n); buildWorld(scene); run(); } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; $('crash').hidden = false; } opening = false; }, 60);
 }
+function run() { built = false; store.set('map', G.map); store.set('bag', G.bag); startNight(); if (document.hidden) pause(); }
 function win() {
-  G.rec.push({ x: G.p.x, z: G.p.z }); const me = S.makeGuard(S.cleanRoute(G.rec, G.grabAt), G.night); me.note = remark(G.ran / (G.walked || 1), G.clock, Math.round(me.len * S.FEET)); G.guards.push(me);
+  G.rec.push(here()); const me = S.makeGuard(S.cleanRoute(G.rec, G.grabAt), G.night); me.note = remark(G.ran / (G.walked || 1), G.clock, Math.round(me.len * S.FEET)); G.guards.push(me);
   if (G.guards.length > S.MAXG) dropBody(G.guards.shift());
   G.active = G.guards.filter(g => g.body);
   G.score++; G.haul.push(G.loot[1]);
@@ -247,44 +263,44 @@ function step() {
   if (G.mode === 'caught') { stepCaught(); return; }
   if (G.mode !== 'play') return;
   const p = G.p, w = wish(), run = w.run && (w.x || w.y), sp = run ? S.RUN : S.WALK, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
-  const ox = p.x, oz = p.z;
+  const ox = p.x, oz = p.z, floor = p.l;
   S.movePlayer(p, (w.x * cs + w.y * sn) * sp, (-w.x * sn + w.y * cs) * sp, G.block);
   const moved = Math.hypot(p.x - ox, p.z - oz); G.walked += moved; if (run) G.ran += moved; G.clock += DT; p.speed = moved / DT;
   const before = Math.floor(p.walk); p.walk += moved / (run ? 1.15 : .82);
   if (Math.floor(p.walk) !== before) A.step(null, false, run ? .30 : .11);
-  const last = G.rec[G.rec.length - 1]; if (Math.hypot(p.x - last.x, p.z - last.z) >= .3) G.rec.push({ x: p.x, z: p.z });
+  const last = G.rec[G.rec.length - 1]; if (Math.hypot(p.x - last.x, p.z - last.z) >= .3) G.rec.push(here()); if (p.l !== floor) hud();
 
   const speed = S.guardSpeed(G.night), range = G.torch ? S.RANGE_LIT : S.RANGE_DARK; G.grace -= DT;
   let rise = 0, by = null;
   for (const g of G.guards) {
     S.stepGuard(g, speed);
-    if (g.moving) { g.body.step += g.moving * DT; if (g.body.step > .75) { g.body.step = 0; const open = S.clear(g.x, g.z, p.x, p.z); if (Math.hypot(g.x - p.x, g.z - p.z) < 26) A.step({ x: g.x, y: .1, z: g.z }, !open, 1); } }
+    if (g.moving) { g.body.step += g.moving * DT; if (g.body.step > .75) { g.body.step = 0; const open = S.clear(g, p); if (S.dist(g, p) < 26) A.step({ x: g.x, y: g.y + .1, z: g.z }, !open, 1); } }
     if (G.grace > 0 || g.stun > 0) continue;
-    const d = Math.hypot(g.x - p.x, g.z - p.z), open = d < 12 && S.clear(g.x, g.z, p.x, p.z);
+    const d = S.dist(g, p), open = d < 12 && S.clear(g, p);
     if (d < S.TOUCH && open) return caught(g, 'touch');
-    if (S.sees(g, p.x, p.z, range)) { const r = 1 / (.45 + d / 10); if (r > rise) { rise = r; by = g; } }
-    if (run && p.speed > 3.6 && d <= S.HEAR && open && S.hear(g, p.x, p.z)) say(`Guard from night ${g.night}: “Who's there?”`);
+    if (S.sees(g, p, range)) { const r = 1 / (.45 + d / 10); if (r > rise) { rise = r; by = g; } }
+    if (run && p.speed > 3.6 && d <= S.HEAR && open && S.hear(g, p)) say(`Guard from night ${g.night}: “Who's there?”`);
   }
   if (rise) { if (G.meter === 0) A.spotted(); G.meter += rise * DT; G.seenBy = by; if (G.meter >= 1) return caught(by, 'light'); }
   else { G.meter = Math.max(0, G.meter - DT * .7); if (!G.meter) G.seenBy = null; }
   if (G.reveal > 0 && (G.reveal -= DT) <= 0) { G.reveal = 0; A.goggles(false); hud(); }
-  if ((G.nextTalk -= DT) <= 0) { const near = G.guards.filter(g => g.stun <= 0 && Math.hypot(g.x - p.x, g.z - p.z) < 14); if (near.length) { const g = pick(near); say(`Guard from night ${g.night}: “${pick(MUTTER)}”`); } G.nextTalk = 9 + Math.random() * 7; }
-  if (!G.has && Math.hypot(p.x - G.block.x, p.z - G.block.z) < S.GRAB) { G.has = true; G.rec.push({ x: p.x, z: p.z }); G.grabAt = G.rec.length - 1; lootObj.visible = false; world.setExit(G.exit, true); A.grab(); say('Got it: ' + G.loot[1]); hud(); }
-  if (G.has && Math.hypot(p.x - mid(G.exit[0]) - G.exit[2] * .6, p.z - mid(G.exit[1]) - G.exit[3] * .6) < 1.05) return win();
+  if ((G.nextTalk -= DT) <= 0) { const near = G.guards.filter(g => g.stun <= 0 && g.l === p.l && S.dist(g, p) < 14); if (near.length) { const g = pick(near); say(`Guard from night ${g.night}: “${pick(MUTTER)}”`); } G.nextTalk = 9 + Math.random() * 7; }
+  if (!G.has && p.l === G.block.l && Math.hypot(p.x - G.block.x, p.z - G.block.z) < S.GRAB) { G.has = true; G.rec.push(here()); G.grabAt = G.rec.length - 1; lootObj.visible = false; world.setExit(G.exit, true); A.grab(); say('Got it: ' + G.loot[1]); hud(); }
+  if (G.has && p.l === G.exit[4] && Math.hypot(p.x - mid(G.exit[0]) - G.exit[2] * .6, p.z - mid(G.exit[1]) - G.exit[3] * .6) < 1.05) return win();
   coach();
 }
 function stepCaught() {
   G.timer -= DT; const p = G.p, g = G.caughtBy; let d = G.turn - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, DT * 16); p.pitch += ((opts.scares ? .035 : 0) - p.pitch) * DT * 12;
   if (!G.grabbed && G.timer < (opts.scares ? 1.78 : 1.3)) { // Suddenly right in front of you
-    G.grabbed = true; const a = Math.atan2(g.z - p.z, g.x - p.x), r = opts.scares ? .78 : 1.35; g.x = p.x + Math.cos(a) * r; g.z = p.z + Math.sin(a) * r; g.ang = a + Math.PI; g.moving = 0; p.yaw = G.turn; if (opts.scares) { G.shock = 1; A.sting(false); }
+    G.grabbed = true; const a = Math.atan2(g.z - p.z, g.x - p.x), r = opts.scares ? .78 : 1.35; g.x = p.x + Math.cos(a) * r; g.z = p.z + Math.sin(a) * r; g.y = p.y; g.l = p.l; g.ang = a + Math.PI; g.moving = 0; p.yaw = G.turn; if (opts.scares) { G.shock = 1; A.sting(false); }
   }
   if (G.timer <= 0) over();
 }
 function begin() { if (G.mode !== 'intro') return; G.mode = 'play'; show(null); hud(); }
 function useSmoke() {
   if (G.mode !== 'play' || !G.smoke) return; G.smoke = false; G.meter = 0; G.seenBy = null; A.smoke(); hud();
-  G.guards.forEach(g => { if (Math.hypot(g.x - G.p.x, g.z - G.p.z) < 9 && S.clear(g.x, g.z, G.p.x, G.p.z)) { g.stun = 5; A.cough({ x: g.x, y: 1.6, z: g.z }); say(`Guard from night ${g.night}: “Cough! Not my own smoke bomb!”`); } });
-  for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(G.p.x, .4, G.p.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
+  G.guards.forEach(g => { if (S.dist(g, G.p) < 9 && S.clear(g, G.p)) { g.stun = 5; A.cough({ x: g.x, y: g.y + 1.6, z: g.z }); say(`Guard from night ${g.night}: “Cough! Not my own smoke bomb!”`); } });
+  for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(G.p.x, G.p.y + .4, G.p.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
 }
 function useGoggles() { if (G.mode !== 'play' || !G.goggles) return; G.goggles = false; G.reveal = 10; A.goggles(true); hud(); }
 function toggleTorch() { if (G.mode !== 'play') return; G.torch = !G.torch; A.click(); hud(); }
@@ -342,24 +358,29 @@ function pause() { if (!['play', 'intro', 'won', 'caught'].includes(G.mode)) ret
 function resume() { if (G.mode !== 'pause') return; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
 function say(t) { $('caption').textContent = t; $('caption').classList.toggle('on', !!t); G.caption = t ? 3.6 : 0; }
 function hud() {
-  document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('score').textContent = `Stolen ${G.score}   Best ${G.best}`;
+  document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('floor').textContent = S.LEVELS > 1 ? `Floor ${G.p.l + 1} of ${S.LEVELS}` : ''; $('score').textContent = `Stolen ${G.score}   Best ${G.best}`;
   $('smoke').disabled = !G.smoke; $('goggles').hidden = G.night < 3; $('goggles').disabled = !G.goggles && !(G.reveal > 0); $('goggles').classList.toggle('on', G.reveal > 0); if (!(G.reveal > 0)) $('gogText').textContent = 'Goggles'; $('torch').classList.toggle('off', !G.torch); coach();
 }
+const climbHint = up => `The treasure is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark at the top.`;
 // One short instruction at a time, based on what the player has and hasn't done yet
+function goal() { return G.has ? { x: mid(G.exit[0]), y: G.exit[4] * P, z: mid(G.exit[1]), l: G.exit[4] } : G.block; }
+let stairsTo = null, stairsAt = 0; // The staircase to take next, when the goal is on another floor
 function coach() {
   let h = ''; const p = G.p;
   if (G.mode === 'play') {
-    const tx = G.has ? mid(G.exit[0]) : G.block.x, tz = G.has ? mid(G.exit[1]) : G.block.z, off = Math.abs((S.bearing(tx - p.x, tz - p.z) + p.yaw * 180 / Math.PI + 900) % 360 - 180), near = Math.hypot(tx - p.x, tz - p.z) < 5;
+    const to = goal(), up = to.l - p.l; if (!up || G.time - stairsAt > .2 || G.time < stairsAt) { stairsAt = G.time; stairsTo = up ? S.nextStairs(p, G.has ? G.exit : G.tre) : null; }
+    const tx = to.x, tz = to.z, off = Math.abs((S.bearing(tx - p.x, tz - p.z) + p.yaw * 180 / Math.PI + 900) % 360 - 180), near = !up && Math.hypot(tx - p.x, tz - p.z) < 5;
     if (!touch && !document.pointerLockElement && G.looked < .3) h = 'Click the screen, then move the mouse to look around.';
     else if (G.meter > 0 && G.night < 6) h = 'A flashlight is on you. Get out of the light!';
     else if (G.night === 1) {
       if (G.looked < .5) h = touch ? 'Drag your right thumb to look around.' : 'Move the mouse to look around.';
       else if (G.walked < 2) h = touch ? 'Drag your left thumb to walk.' : 'Hold W to walk. A, S and D work too.';
-      else if (G.has) h = near ? 'Walk out through the door.' : 'You got it! Now follow the green arrow to the exit.';
+      else if (G.has) h = near ? 'Walk out through the door.' : up ? `You got it! The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'You got it! Now follow the green arrow to the exit.';
       else if (near) h = 'Walk right up to the treasure to take it.';
+      else if (up) h = climbHint(up);
       else if (off > 40) h = 'The gold arrow at the top points to the treasure. Turn until it is in the middle.';
       else h = 'Head for the treasure. If a wall is in the way, walk around it.';
-    } else if (G.has && G.night < 4) h = 'Follow the green arrow to the exit.';
+    } else if (G.has && G.night < 4) h = up ? `The exit is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark.` : 'Follow the green arrow to the exit.';
     else if (G.night === 2) h = G.clock < 9 ? 'One guard tonight, walking the way you walked last night. Stay out of the light.' : G.clock < 20 ? (touch ? 'In trouble? Smoke blinds guards who are close. You get one a night.' : 'In trouble? Space drops smoke that blinds guards who are close. You get one a night.') : (touch ? 'Tap Light to turn yours off. Guards notice you less in the dark.' : 'Press F to turn your light off. Guards notice you less in the dark.');
     else if (G.night === 3 && (G.goggles || G.reveal > 0)) h = touch ? 'Tap Goggles to see every guard for 10 seconds. You get one a night.' : 'Press Q for goggles that show every guard for 10 seconds. You get one a night.';
   }
@@ -371,21 +392,24 @@ function hireCard(show) {
   $('cNight').textContent = 'You, from night ' + g.night; $('cNote').textContent = g.note; const f = $('cFace').getContext('2d'); if (G.mug) f.drawImage(G.mug, 0, 0, 240, 280);
 }
 function drawRoute() {
-  const g = G.guards[G.guards.length - 1], c = $('cRoute'); if (!g || $('card').hidden) return; const x = c.getContext('2d'), r = g.route, xs = r.map(q => q.x), zs = r.map(q => q.z), x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, h = Math.max(...zs) - z0, k = Math.min((c.width - 48) / (w || 1), (c.height - 48) / (h || 1)), ox = (c.width - w * k) / 2, oz = (c.height - h * k) / 2;
-  const upto = Math.max(0, Math.min(1, (G.introLen - G.timer - .5) / 1.6)) * g.len, pt = q => [ox + (q.x - x0) * k, oz + (q.z - z0) * k]; x.clearRect(0, 0, c.width, c.height); x.lineWidth = 6; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#a3261c'; x.beginPath(); x.moveTo(...pt(r[0])); for (let i = 1; i < r.length && g.cum[i] <= upto; i++) x.lineTo(...pt(r[i])); const e = pt(S.at(g, upto)); x.lineTo(...e); x.stroke(); x.fillStyle = '#1d1811'; x.beginPath(); x.arc(...e, 9, 0, 7); x.fill();
+  const g = G.guards[G.guards.length - 1], c = $('cRoute'); if (!g || $('card').hidden) return; const x = c.getContext('2d'), r = g.route, many = S.LEVELS > 1, flat = q => many ? q.z * .5 - q.y * 2.2 : q.z, xs = r.map(q => q.x), zs = r.map(flat), x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, h = Math.max(...zs) - z0, k = Math.min((c.width - 48) / (w || 1), (c.height - 48) / (h || 1)), ox = (c.width - w * k) / 2, oz = (c.height - h * k) / 2;
+  const upto = Math.max(0, Math.min(1, (G.introLen - G.timer - .5) / 1.6)) * g.len, pt = q => [ox + (q.x - x0) * k, oz + (flat(q) - z0) * k]; x.clearRect(0, 0, c.width, c.height); x.lineWidth = 6; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#a3261c'; x.beginPath(); x.moveTo(...pt(r[0])); for (let i = 1; i < r.length && g.cum[i] <= upto; i++) x.lineTo(...pt(r[i])); const e = pt(S.at(g, upto)); x.lineTo(...e); x.stroke(); x.fillStyle = '#1d1811'; x.beginPath(); x.arc(...e, 9, 0, 7); x.fill();
 }
 function remark(share, secs, feet) { return share > .6 ? `Ran almost everywhere. Please don't run in the museum.` : G.grabAt < 2 ? 'Very direct.' : secs > 90 ? `Took ${Math.round(secs / 60 * 2) / 2} minutes. Thorough, or lost.` : !G.smoke ? 'Set off one smoke bomb. Says it was the toast.' : G.torch ? `Walks ${feet} ft a shift and never looks behind.` : 'Works in the dark. Saves on electricity.'; }
 const cctx = $('compass').getContext('2d');
 function drawCompass() {
   const c = $('compass'), w = c.clientWidth, h = c.clientHeight, k = Math.min(2, devicePixelRatio || 1); if (!w) return; if (c.width !== Math.round(w * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
-  const x = cctx, p = G.p, tx = G.has ? mid(G.exit[0]) : G.block.x, tz = G.has ? mid(G.exit[1]) : G.block.z, head = (-p.yaw * 180 / Math.PI % 360 + 360) % 360, brg = S.bearing(tx - p.x, tz - p.z), feet = Math.max(0, Math.round(Math.hypot(tx - p.x, tz - p.z) * S.FEET)), col = G.has ? '#7dffb8' : '#ffd27a';
+  const x = cctx, p = G.p, to = goal(), tx = to.x, tz = to.z, up = to.l - p.l, head = (-p.yaw * 180 / Math.PI % 360 + 360) % 360, brg = S.bearing(tx - p.x, tz - p.z), feet = Math.max(0, Math.round((up ? S.dist(to, p) : Math.hypot(tx - p.x, tz - p.z)) * S.FEET)), col = G.has ? '#7dffb8' : '#ffd27a';
   x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, w, h); const ppd = w / 130; x.textAlign = 'center'; x.textBaseline = 'middle';
   const off = a => ((a - head + 540) % 360) - 180;
   for (let a = 0; a < 360; a += 15) { const d = off(a); if (Math.abs(d) > 65) continue; const X = w / 2 + d * ppd, al = 1 - Math.pow(Math.abs(d) / 65, 3); x.globalAlpha = al * .9; x.fillStyle = '#e8ecf4'; if (a % 45 === 0) { x.font = (a % 90 ? '600 13px' : '700 17px') + ' system-ui, sans-serif'; x.fillText(S.compass(a), X, 13); x.fillRect(X - 1, 25, 2, 8); } else x.fillRect(X - .5, 27, 1, 5); }
-  if (G.reveal > 0) for (const g of G.guards) { const q = Math.max(-62, Math.min(62, off(S.bearing(g.x - p.x, g.z - p.z)))), X = w / 2 + q * ppd; x.globalAlpha = Math.min(1, G.reveal); x.fillStyle = '#ff4a3c'; x.beginPath(); x.moveTo(X, 22); x.lineTo(X + 5, 28); x.lineTo(X, 34); x.lineTo(X - 5, 28); x.fill(); }
+  if (G.reveal > 0) for (const g of G.guards) { const q = Math.max(-62, Math.min(62, off(S.bearing(g.x - p.x, g.z - p.z)))), X = w / 2 + q * ppd; x.globalAlpha = Math.min(1, G.reveal) * (g.l === p.l ? 1 : .4); x.fillStyle = '#ff4a3c'; x.beginPath(); x.moveTo(X, 22); x.lineTo(X + 5, 28); x.lineTo(X, 34); x.lineTo(X - 5, 28); x.fill(); }
   x.globalAlpha = 1; const d = off(brg), e = Math.max(-61, Math.min(61, d)), X = w / 2 + e * ppd; x.fillStyle = col; x.beginPath();
   if (Math.abs(d) <= 61) { x.moveTo(X, 34); x.lineTo(X - 8, 46); x.lineTo(X + 8, 46); } else { const s = Math.sign(d); x.moveTo(X + s * 9, 38); x.lineTo(X - s * 4, 31); x.lineTo(X - s * 4, 45); } x.fill();
-  const t = `${feet} ft ${S.compass(brg)}`; if (G.lastDist !== t) { G.lastDist = t; $('dist').textContent = t; } const n = G.has ? 'Exit' : G.loot[1]; if (G.lastName !== n) { G.lastName = n; $('what').textContent = n; } $('where').style.color = col;
+  if (up && stairsTo) { // A little flight of white stairs
+    const q = Math.max(-58, Math.min(58, off(S.bearing(stairsTo.x - p.x, stairsTo.z - p.z)))), X = w / 2 + q * ppd, m = up > 0 ? 1 : -1; x.beginPath(); x.moveTo(X - 10 * m, 46); for (let i = 0; i < 4; i++) { x.lineTo(X + (-10 + i * 5) * m, 42 - i * 4); x.lineTo(X + (-5 + i * 5) * m, 42 - i * 4); } x.lineTo(X + 10 * m, 46); x.closePath(); x.strokeStyle = '#05070c'; x.lineWidth = 4; x.stroke(); x.fillStyle = '#fff'; x.fill();
+  }
+  const t = `${feet} ft ${S.compass(brg)}` + (up ? `, ${Math.abs(up)} ${Math.abs(up) === 1 ? 'floor' : 'floors'} ${up > 0 ? 'up' : 'down'}` : ''); if (G.lastDist !== t) { G.lastDist = t; $('dist').textContent = t; } const n = G.has ? 'Exit' : G.loot[1]; if (G.lastName !== n) { G.lastName = n; $('what').textContent = n; } $('where').style.color = col;
 }
 function setMute(v) { A.mute(v); $('mute').classList.toggle('off', v); $('mute').setAttribute('aria-label', v ? 'Turn sound on' : 'Mute sound'); }
 $('start').onclick = newGame; $('again').onclick = newGame; $('restart').onclick = newGame; $('resume').onclick = resume;
@@ -413,22 +437,24 @@ function frameWorld(dt) {
   const s = storm.t; G.flash = storm.power * (Math.exp(-s * 16) + (s > .13 ? .85 * Math.exp(-(s - .13) * 7) : 0) + (s > .42 ? .4 * Math.exp(-(s - .42) * 9) : 0)) * (s < 3 ? 1 : 0); uniforms.flash.value = G.flash;
   hemi.intensity = hemiBase + G.flash * 2.2; scene.environmentIntensity = .5 + G.flash * 1.8;
   renderer.toneMappingExposure = 1.15 * opts.bright;
-  if (title) { const t = G.time * .05; camera.position.set(30 + Math.sin(t) * 17, 1.9, 21.2 + Math.sin(t * 2.3) * .5); camera.rotation.set(.02, Math.cos(t) > 0 ? -Math.PI / 2 + Math.sin(t * 3.1) * .5 : Math.PI / 2 + Math.sin(t * 3.1) * .5, 0); G.camYaw = G.camYaw ?? camera.rotation.y; let d = camera.rotation.y - G.camYaw; G.camYaw += d * Math.min(1, dt * .6); camera.rotation.y = G.camYaw; }
+  if (title) { const t = G.time * .05; const [l, r, c0, c1] = S.MAP.view; Object.assign(cam, { l, y: l * P }); camera.position.set(((c0 + c1 + 1) / 2 + Math.sin(t) * (c1 - c0) / 2) * T, cam.y + 1.9, mid(r) + Math.sin(t * 2.3) * .5); camera.rotation.set(.02, Math.cos(t) > 0 ? -Math.PI / 2 + Math.sin(t * 3.1) * .5 : Math.PI / 2 + Math.sin(t * 3.1) * .5, 0); G.camYaw = G.camYaw ?? camera.rotation.y; let d = camera.rotation.y - G.camYaw; G.camYaw += d * Math.min(1, dt * .6); camera.rotation.y = G.camYaw; }
   else {
     const bob = Math.sin(p.walk * Math.PI * 2 * .5) * .022, up = Math.abs(Math.cos(p.walk * Math.PI)) * .03; G.shock = Math.max(0, (G.shock || 0) - dt * 1.1);
-    const j = G.shock * .035; camera.position.set(p.x + Math.cos(p.yaw) * bob + (Math.random() - .5) * j, CAM_H + up - .015 + (Math.random() - .5) * j, p.z - Math.sin(p.yaw) * bob); camera.rotation.set(p.pitch + (Math.random() - .5) * j, p.yaw + (Math.random() - .5) * j, bob * .12);
+    const j = G.shock * .035; camera.position.set(p.x + Math.cos(p.yaw) * bob + (Math.random() - .5) * j, p.y + CAM_H + up - .015 + (Math.random() - .5) * j, p.z - Math.sin(p.yaw) * bob); camera.rotation.set(p.pitch + (Math.random() - .5) * j, p.yaw + (Math.random() - .5) * j, bob * .12);
   }
+  cam.x = camera.position.x; cam.z = camera.position.z; if (!title) { cam.l = p.l; cam.y = p.y; } cull(cam);
   camera.updateMatrixWorld(); camera.getWorldDirection(fwd); torchDir.lerp(fwd, Math.min(1, dt * 14)).normalize();
   // Your flashlight
   if (opts.scares && mode === 'play' && (nextFlick -= dt) < 0) { nextFlick = 25 + Math.random() * 35; flick = .7; } flick = Math.max(0, flick - dt);
   const dim = flick > 0 ? (Math.sin(flick * 60) > -.2 ? .25 : 1) : 1, on = title ? 1 : G.torch && !G.grabbed ? 1 : 0;
-  torch.position.copy(camera.position).addScaledVector(v1.set(1, 0, 0).applyQuaternion(camera.quaternion), .2); torch.position.y -= .17; torch.position.addScaledVector(torchDir, Math.min(.42, Math.max(0, S.castRay(camera.position.x, camera.position.z, fwd.x, fwd.z, 1) - .3))); torch.target.position.copy(torch.position).addScaledVector(torchDir, 5).addScaledVector(v1, -.12);
+  torch.position.copy(camera.position).addScaledVector(v1.set(1, 0, 0).applyQuaternion(camera.quaternion), .2); torch.position.y -= .17; torch.position.addScaledVector(torchDir, Math.min(.42, Math.max(0, S.castRay(cam.l, cam.x, cam.z, fwd.x, fwd.z, 1) - .3))); torch.target.position.copy(torch.position).addScaledVector(torchDir, 5).addScaledVector(v1, -.12);
   
-  const hl = Math.hypot(torchDir.x, torchDir.z) || 1, hit = Math.min(S.castRay(camera.position.x, camera.position.z, torchDir.x / hl, torchDir.z / hl, 14) / hl, torchDir.y < -.02 ? CAM_H / -torchDir.y : 14);
-  let lit = hit; for (const g of [...(G.active || []), ...S.posts, ...(title ? [] : [G.block])]) { const dx = g.x - camera.position.x, dz = g.z - camera.position.z, d = Math.hypot(dx, dz); const near = d * (g.route ? .6 : 1); if (near < lit && (dx * torchDir.x + dz * torchDir.z) / d > .86 && S.clear(camera.position.x, camera.position.z, g.x, g.z)) lit = near; }
+  const hl = Math.hypot(torchDir.x, torchDir.z) || 1, stair = S.stairOf(cam), down = (stair ? (torchDir.x * stair.dx + torchDir.z * stair.dz) * P / (S.STEPS * T) : 0) - torchDir.y, // How steeply the beam meets the floor or the steps
+     hit = Math.min(S.castRay(cam.l, cam.x, cam.z, torchDir.x / hl, torchDir.z / hl, 14) / hl, down > .02 ? CAM_H / down : 14);
+  let lit = hit; for (const g of [...(G.active || []), ...S.posts, ...(title ? [] : [G.block])]) { if (g.l !== cam.l) continue; const dx = g.x - camera.position.x, dz = g.z - camera.position.z, d = Math.hypot(dx, dz); const near = d * (g.route ? .6 : 1); if (near < lit && (dx * torchDir.x + dz * torchDir.z) / d > .86 && S.clear(cam, { x: g.x, z: g.z, l: g.l, y: g.y ?? cam.y })) lit = near; }
   G.eye = (G.eye || 1) + (Math.max(.07, Math.min(1, Math.pow(lit / 6, 1.5))) - (G.eye || 1)) * Math.min(1, dt * 5); // Eyes adjust to bright, close surfaces
   torch.intensity = 300 * on * dim * G.eye; torch.shadow.autoUpdate = on > 0;
-  bounce.position.copy(camera.position).addScaledVector(torchDir, Math.max(.3, Math.min(hit * .5, hit - .9))); { let room = 1; for (let i = 0; i < 8; i++) room = Math.min(room, S.castRay(bounce.position.x, bounce.position.z, Math.cos(i * .785), Math.sin(i * .785), 1)); bounce.intensity = on * dim * Math.min(3, 12 / (1 + hit * hit * .5)) * room * room; } // Dimmer beside a wall, so it never leaves a hot spot
+  bounce.position.copy(camera.position).addScaledVector(torchDir, Math.max(.3, Math.min(hit * .5, hit - .9))); { let room = 1; for (let i = 0; i < 8; i++) room = Math.min(room, S.castRay(cam.l, bounce.position.x, bounce.position.z, Math.cos(i * .785), Math.sin(i * .785), 1)); bounce.intensity = on * dim * Math.min(3, 12 / (1 + hit * hit * .5)) * room * room; } // Dimmer beside a wall, so it never leaves a hot spot
   dust.material.uniforms.dir.value.copy(torchDir); dust.material.uniforms.on.value = on * dim; viewTorch.visible = !title && !G.grabbed && G.mode !== 'over';
   viewTorch.position.set(.17 + Math.sin(p.walk * Math.PI) * .006, -.15 + Math.abs(Math.cos(p.walk * Math.PI)) * .006, -.34); viewTorch.rotation.set(.07, Math.PI + .09, 0);
   if (G.grabbed) { bounce.position.copy(camera.position); bounce.position.y -= .35; bounce.intensity = .9; }
@@ -437,21 +463,20 @@ function frameWorld(dt) {
   // Guards
   for (const g of G.active || []) drawGuard(g, G.mode === 'pause' ? 0 : dt, G.mode === 'caught' && G.grabbed && g === G.caughtBy);
   if (G.active) assignLights();
-  cull(camera.position.x, camera.position.z);
   // Treasure and exit
   if (!title) {
-    lootObj.rotation.y = G.time * .7; lootObj.position.y = Math.sin(G.time * 1.7) * .02 + .05; lootLight.position.set(G.block.x, 2.1, G.block.z); lootLight.intensity = G.has ? 0 : 3.2; exitLight.intensity = G.has ? 5 : 0; const E = world.doors.find(d => d.D === G.exit) || world.doors.find(d => d.D[0] === G.exit[0] && d.D[1] === G.exit[1]); if (E) exitLight.position.set(E.x + E.n[0] * .6, 3.1, E.z + E.n[2] * .6);
+    lootObj.rotation.y = G.time * .7; lootObj.position.y = G.block.y + Math.sin(G.time * 1.7) * .02 + .05; lootLight.position.set(G.block.x, G.block.y + 2.1, G.block.z); lootLight.intensity = G.has || !floorShown(G.block.l) ? 0 : 3.2; exitLight.intensity = G.has && floorShown(G.exit[4]) ? 5 : 0; pedestal.visible = floorShown(G.block.l); lootObj.visible = pedestal.visible && !G.has; const E = world.doors.find(d => d.D === G.exit); if (E) exitLight.position.set(E.x + E.n[0] * .6, E.y + 3.1, E.z + E.n[2] * .6);
   }
   for (const c of G.clouds) { const u = c.userData; u.t += dt; const k = Math.exp(-u.t * 1.6); c.position.x += u.vx * dt * k; c.position.y += u.vy * dt * k; c.position.z += u.vz * dt * k; c.scale.setScalar(.8 + (1 - Math.exp(-u.t * 1.8)) * 3); c.material.opacity = Math.min(1, u.t * 6) * Math.max(0, 1 - u.t / u.life) * .75 * Math.min(1, .10 + Math.max(0, c.position.distanceTo(camera.position) - 1.2) * .35); c.material.color.setScalar(.16 + G.flash + (on ? .10 : 0)); if (u.t > u.life) { scene.remove(c); c.material.dispose(); } }
   G.clouds = G.clouds.filter(c => c.userData.t <= c.userData.life);
-  if (world.watcher) { const w = world.watcher, dx = camera.position.x - w.x, dz = camera.position.z - w.z, side = dx * w.right[0] + dz * w.right[1], out = Math.max(.4, dx * w.n[0] + dz * w.n[2]); uniforms.gaze.value.set(Math.max(-1, Math.min(1, side / out * 1.1)) + .25, Math.max(-1, Math.min(1, (camera.position.y - w.y) / out))); }
+  const w = world.watchers.filter(q => q.l === cam.l).sort((a, b) => Math.hypot(a.x - cam.x, a.z - cam.z) - Math.hypot(b.x - cam.x, b.z - cam.z))[0]; if (w) { const dx = camera.position.x - w.x, dz = camera.position.z - w.z, side = dx * w.right[0] + dz * w.right[1], out = Math.max(.4, dx * w.n[0] + dz * w.n[2]); uniforms.gaze.value.set(Math.max(-1, Math.min(1, side / out * 1.1)) + .25, Math.max(-1, Math.min(1, (camera.position.y - w.y) / out))); }
   // Sound that depends on where you are
   A.listener(camera.position.x, camera.position.y, camera.position.z, fwd.x, fwd.z);
   if (G.mode === 'play' || G.mode === 'title') {
-    let nw = 9; for (const w of windowsAt) nw = Math.min(nw, Math.hypot(w.x - p.x, w.z - p.z)); let ng = 30; for (const g of G.guards) if (g.stun <= 0) ng = Math.min(ng, Math.hypot(g.x - p.x, g.z - p.z));
+    let nw = 9; for (const w of windowsAt) nw = Math.min(nw, Math.hypot(w.x - p.x, w.y - p.y - 2.6, w.z - p.z)); let ng = 30; for (const g of G.guards) if (g.stun <= 0) ng = Math.min(ng, S.dist(g, p) + (g.l === p.l ? 0 : 4));
     A.ambient(Math.max(0, 1 - nw / 8), Math.min(1, G.meter + Math.max(0, 1 - ng / 12)));
-    if ((tickT -= dt) < 0) { tickT = 1; tock = !tock; for (const c of clocks) if (Math.hypot(c.x - p.x, c.z - p.z) < 16) A.tick({ x: c.x, y: 1.6, z: c.z }, !S.clear(c.x, c.z, p.x, p.z), tock); }
-    if (G.mode === 'play' && opts.scares && (nextCreak -= dt) < 0) { nextCreak = 14 + Math.random() * 22; const a = Math.random() * 7; A.creak({ x: p.x + Math.cos(a) * 7, y: 1, z: p.z + Math.sin(a) * 7 }); }
+    if ((tickT -= dt) < 0) { tickT = 1; tock = !tock; for (const c of clocks) if (S.dist(c, p) < 16) A.tick({ x: c.x, y: c.y + 1.6, z: c.z }, !S.clear(c, p), tock); }
+    if (G.mode === 'play' && opts.scares && (nextCreak -= dt) < 0) { nextCreak = 14 + Math.random() * 22; const a = Math.random() * 7; A.creak({ x: p.x + Math.cos(a) * 7, y: p.y + (p.l < S.LEVELS - 1 && Math.random() < .5 ? P : 1), z: p.z + Math.sin(a) * 7 }); }
     const fear = Math.max(G.meter, ng < 7 ? (1 - ng / 7) * .6 : 0); if (G.mode === 'play' && fear > .05 && (beat -= dt) < 0) { beat = .95 - fear * .5; A.heart(.35 + fear * .6); }
   }
   if (G.caption && (G.caption -= dt) <= 0) say('');
@@ -463,10 +488,10 @@ function frameWorld(dt) {
 }
 // The guard's staff photo, taken once while loading
 function mugshot() {
-  const g = G.demo[0], s = renderer.domElement, keep = [g.s, g.dir], yaw = G.p.yaw, sc = opts.scares; S.placeGuard(g, 3, 1); g.ang = Math.PI / 2; g.x = 22; g.z = 21; Object.assign(G.p, { x: 22, z: 21.95, yaw: 0, pitch: .0 });
+  const g = G.demo[0], s = renderer.domElement, keep = [g.s, g.dir], yaw = G.p.yaw, sc = opts.scares, [l, r, c0, c1] = S.MAP.view, at = { x: mid((c0 + c1) / 2 - .5), y: l * P, l }; S.placeGuard(g, 3, 1); Object.assign(g, at, { ang: Math.PI / 2, z: mid(r) - .4 }); Object.assign(G.p, at, { z: mid(r) + .55, yaw: 0, pitch: .0 });
   Object.assign(G, { mode: 'caught', caughtBy: g, grabbed: true, timer: 1, night: 1, exit: S.DOORS[0] }); opts.scares = true;
   try { frameWorld(0); post.look.fade.value = 1; bounce.intensity = 1.5; post.composer.render(0); const c = document.createElement('canvas'); c.width = 240; c.height = 280; const h = s.height * .5, w = h * 240 / 280, x = c.getContext('2d'); x.filter = 'brightness(1.15)'; x.drawImage(s, (s.width - w) / 2, s.height * .3, w, h, 0, 0, 240, 280); G.mug = c; }
-  finally { Object.assign(G, { mode: 'title', caughtBy: null, grabbed: false, timer: 0 }); Object.assign(G.p, { x: 0, z: 0, yaw }); opts.scares = sc; S.placeGuard(g, ...keep); frameWorld(0); post.composer.render(0); }
+  finally { G.active = G.demo; Object.assign(G, { mode: 'title', caughtBy: null, grabbed: false, timer: 0 }); Object.assign(G.p, { x: 0, y: 0, z: 0, l: 0, yaw }); opts.scares = sc; S.placeGuard(g, ...keep); frameWorld(0); post.composer.render(0); }
 }
 function photograph() {
   const c = $('photo'), x = c.getContext('2d'), s = renderer.domElement, a = c.width / c.height; let w = s.width, h = w / a; if (h > s.height) { h = s.height; w = h * a; }
@@ -492,12 +517,13 @@ async function boot() {
     refresh = await measureRefresh();
     await loadAll(renderer.capabilities.getMaxAnisotropy(), v => { $('bar').style.width = v * 92 + '%'; });
     buildScene(); await A.load();
-    G.demo = [[0, 5], [7, 3], [1, 6]].map(([a, b], i) => { const g = S.makeGuard(S.walkPath(S.DOORS[a], S.DOORS[b]), i + 1); S.placeGuard(g, g.len * (.2 + i * .25), 1); addBody(g); return g; });
-    G.active = G.demo; G.mode = 'title'; G.block = { x: 0, z: 0, r: 0 };
+    // Guards to watch behind the title, walking between doors on the floor it shows
+    const view = S.MAP.view[0], ways = S.DOORS.filter(d => d[4] === view); G.demo = [0, 1, 2].map(i => { const g = S.makeGuard(S.walkPath(ways[i % ways.length], ways[(i + Math.ceil(ways.length / 2)) % ways.length]), i + 1); S.placeGuard(g, g.len * (.15 + i * .3), 1); addBody(g); return g; });
+    G.active = G.demo; G.mode = 'title'; G.block = { x: 0, y: 0, z: 0, l: 0, r: 0 };
     document.body.classList.toggle('touch', touch);
     frameWorld(0); await renderer.compileAsync(scene, camera); post.composer.render(0); try { mugshot(); } catch (e) { console.warn('No staff photo', e); } $('bar').style.width = '100%';
     show('title'); hud(); requestAnimationFrame(frame);
   } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; }
 }
-window.OWE = { G, S, opts, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
+window.OWE = { G, S, opts, cam, floorShown, openMap(n) { for (const g of G.guards) dropBody(g); G.guards = []; S.useMap(n); buildWorld(scene); G.map = n; G.night = 1; startNight(); }, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
 boot();
