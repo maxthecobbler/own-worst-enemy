@@ -109,6 +109,7 @@ export function makeMulti(X) { // X: what this needs from main.js
       const root = new THREE.Group(), ped = new THREE.Mesh(world.pedestalGeo, world.marble), o = prop(LOOT[t.loot][0], LOOT[t.loot][2], 'max'), b = { x: mid(t.tre[0]), y: t.tre[4] * P, z: mid(t.tre[1]), l: t.tre[4], r: .36 }; ped.castShadow = ped.receiveShadow = true; o.position.y = 1.06; root.position.set(b.x, b.y, b.z); root.add(ped, o); X.scene().add(root); extras.push({ id: t.id, root, loot: o, block: b });
     }
     M.blocks = [G.block, ...extras.map(e => e.block)];
+    if (M.hunter) { buildMap(); requestAnimationFrame(place); } $('hmap').hidden = !M.hunter;
     if (M.hunter) { pickView(m.guards.length ? false : true, 0, true); if (!m.guards.length) $('iJoke').textContent = 'No guards tonight. Watch the cameras: where the thieves walk is where your guards will walk tomorrow.'; }
     const names = m.thieves.filter(t => t.id !== me).map(t => t.name); $('iJoke').textContent = M.hunter ? (m.night === 1 ? 'You are the hunter. There are no guards yet, so watch the cameras and learn where they go.' : `You are the hunter. ${m.guards.length === 1 ? 'Your guard walks' : 'Your guards walk'} the way the thieves went last night.`)
       : m.night === 1 ? `${nameOf(room.hunter)} is watching the cameras. No guards tonight, but tomorrow they walk the way you walk now.` : m.night === 3 ? 'New gadget: guard goggles. They show every guard, even through walls.' : `The guards walk where ${names.length ? 'you all' : 'you'} went last night, and ${nameOf(room.hunter)} controls them.`;
@@ -121,6 +122,52 @@ export function makeMulti(X) { // X: what this needs from main.js
     $('eList').replaceChildren(...(done ? [...m.thieves.map(t => `${t.name}: ${t.stole} stolen`), `${nameOf(room.hunter)}, the hunter: ${m.catches} caught`] : []).map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
     $('eAgain').hidden = !(hosting && net); note('eNote', !hosting && net ? 'The host can start another match.' : ''); X.show('mend'); X.hud();
   }
+
+  /* ---------- The hunter's map: one small plan for each floor, with the cameras, what they see, and the guards ---------- */
+  const PX = 9, GAP = 14, LABEL = 16; let plan = null, plans = [];
+  function buildMap() {
+    const L = S.LEVELS, w = S.COLS * PX, h = S.ROWS * PX, c = document.createElement('canvas'); c.width = L * w + (L - 1) * GAP; c.height = h + LABEL; const x = c.getContext('2d');
+    plans = []; x.font = '600 12px system-ui, sans-serif'; x.textAlign = 'center';
+    for (let l = 0; l < L; l++) {
+      const ox = l * (w + GAP); plans.push(ox);
+      for (let r = 0; r < S.ROWS; r++) for (let q = 0; q < S.COLS; q++) { const t = S.tile(l, q, r); x.fillStyle = t === '#' ? 'rgba(0,0,0,0)' : t === 'o' ? '#3a4150' : S.stairAt(l, q, r) ? '#55607a' : '#1b2130'; x.fillRect(ox + q * PX, r * PX, PX, PX); }
+      x.strokeStyle = '#8c95a8'; x.lineWidth = 1.2; x.beginPath(); // Walls, as lines along the edges of the floor
+      for (let r = 0; r < S.ROWS; r++) for (let q = 0; q < S.COLS; q++) { if (S.solid(l, q, r)) continue; for (const [dx, dz] of S.DIRS) if (S.tile(l, q + dx, r + dz) === '#') { const ax = ox + (q + (dx > 0 ? 1 : 0)) * PX, az = (r + (dz > 0 ? 1 : 0)) * PX; x.moveTo(ax, az); x.lineTo(ax + (dx ? 0 : PX), az + (dz ? 0 : PX)); } }
+      x.stroke(); x.fillStyle = '#c9cfdb'; x.fillText(`Floor ${l + 1}`, ox + w / 2, h + 13);
+    }
+    for (const cam of G.cams) { // Each camera's red area, cut off by walls
+      const pts = [], n = 40; for (let i = 0; i <= n; i++) { const a = cam.face - cam.turn + 2 * cam.turn * i / n, d = S.castRay(cam.l, cam.x, cam.z, Math.cos(a), Math.sin(a), S.CAM_REACH); pts.push([cam.x + Math.cos(a) * d, cam.z + Math.sin(a) * d]); }
+      cam.fan = pts;
+    }
+    plan = c; $('hmap').width = c.width; $('hmap').height = c.height;
+  }
+  const mx = (l, x) => plans[l] + x / T * PX, mz = z => z / T * PX;
+  function drawMap() {
+    const c = $('hmap'); if (!plan || !c.width) return; const x = c.getContext('2d'), t = performance.now() / 1000; x.clearRect(0, 0, c.width, c.height); x.drawImage(plan, 0, 0);
+    const here = view.cam ? G.cams[view.i]?.l : G.guards[view.i]?.l; if (here !== undefined) { x.strokeStyle = 'rgba(255,210,122,.7)'; x.lineWidth = 2; x.strokeRect(plans[here] - 3, -1, S.COLS * PX + 6, S.ROWS * PX + 2); }
+    G.cams.forEach((cam, i) => {
+      const on = view.cam && view.i === i, dead = cam.blind > 0; x.beginPath(); x.moveTo(mx(cam.l, cam.x), mz(cam.z)); for (const [a, b] of cam.fan) x.lineTo(mx(cam.l, a), mz(b)); x.closePath();
+      x.fillStyle = dead ? 'rgba(140,140,150,.18)' : on ? `rgba(255,40,30,${.42 + .08 * Math.sin(t * 6)})` : 'rgba(255,40,30,.2)'; x.fill();
+      x.fillStyle = dead ? '#777' : on ? '#ff5546' : '#d33'; x.beginPath(); x.arc(mx(cam.l, cam.x), mz(cam.z), on ? 4 : 3, 0, 7); x.fill(); if (on) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.stroke(); }
+    });
+    G.guards.forEach((g, i) => {
+      const on = !view.cam && view.i === i, gx = mx(g.l, g.x), gz = mz(g.z), r = on ? 5 : 3.6, st = S.stairOf(g);
+      for (const l of st ? [st.l, st.l + 1] : [g.l]) { // On a staircase, shown on both floors
+        const px = mx(l, g.x); x.strokeStyle = g.stun > 0 ? '#999' : on ? '#ffd27a' : '#bcd3ff'; x.lineWidth = 2; x.beginPath(); x.moveTo(px, gz); x.lineTo(px + Math.cos(g.ang) * (r + 5), gz + Math.sin(g.ang) * (r + 5)); x.stroke();
+        x.fillStyle = g.stun > 0 ? '#999' : on ? '#ffd27a' : '#bcd3ff'; x.beginPath(); x.arc(px, gz, r, 0, 7); x.fill(); x.fillStyle = '#05070c'; x.font = '700 8px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(i + 1, px, gz + .5);
+      }
+    });
+    if (tick2 % 20 === 0) place();
+  }
+  function place() { // The words go under the map, wherever it ends
+    const b = $('hmap').getBoundingClientRect(); $('who').style.top = b.bottom + 4 + 'px'; $('roster').style.top = innerWidth <= 640 ? b.bottom + 34 + 'px' : '';
+  }
+  M.mapClick = e => { // Clicking a camera or guard on the map switches to it
+    const c = $('hmap'), b = c.getBoundingClientRect(), k = c.width / b.width, px = (e.clientX - b.left) * k, pz = (e.clientY - b.top) * k; let best = null, bd = 12;
+    const near = (l, wx, wz) => Math.hypot(mx(l, wx) - px, mz(wz) - pz);
+    G.cams.forEach((c, i) => { const d = near(c.l, c.x, c.z); if (d < bd) { bd = d; best = [true, i]; } }); G.guards.forEach((g, i) => { const d = near(g.l, g.x, g.z); if (d < bd) { bd = d; best = [false, i]; } });
+    if (best) pickView(...best);
+  };
 
   /* ---------- The hunter ---------- */
   function pickView(cam, i, quiet) {
@@ -184,6 +231,7 @@ export function makeMulti(X) { // X: what this needs from main.js
     G.active = [...G.guards.filter(g => g !== hide), ...[...others.values()].filter(o => o !== hide && seen(o))];
     for (const e of extras) e.root.visible = floorShown(e.block.l); for (const e of extras) e.loot.rotation.y += .01;
     // Words on screen
+    if (M.hunter) drawMap();
     const f = M.hunter ? (view.cam ? `Camera ${view.i + 1} of ${G.cams.length}${S.LEVELS > 1 ? `, floor ${G.cams[view.i].l + 1}` : ''}${G.cams[view.i].blind ? ': smoke, no picture' : ''}` : `Guard ${view.i + 1} of ${G.guards.length}: ${G.guards[view.i]?.name}'s route`) : M.watching ? `Watching ${M.watching.name}` : ''; X.set('who', f);
     const line = new_.t.map(t => `${t.id === me ? 'You' : nameOf(t.id)}: ${{ in: M.hunter && t.m > 0 ? `in your light, ${Math.min(99, Math.round(t.m * 100))}%` : t.h ? 'has the treasure' : 'inside', away: 'got away', caught: 'caught', late: 'out of time' }[t.st]}`).join('\n'); if (line !== shownFor) { shownFor = line; X.set('roster', line); }
   };
@@ -207,6 +255,7 @@ export function makeMulti(X) { // X: what this needs from main.js
   M.close = again => { if (!M.menu) return; M.menu = false; G.panel = null; X.show(G.mode === 'intro' ? 'intro' : null); X.hud(); if (again) X.lock(); };
   M.leave = () => { if (net) net.close(); location.reload(); };
 
+  $('hmap').addEventListener('pointerdown', e => { e.stopPropagation(); M.mapClick(e); });
   $('mpOpen').onclick = open; $('mpBack').onclick = () => { if (net) return M.leave(); X.show('title'); }; $('mpHost').onclick = startHost; $('mpJoin').onclick = startJoin;
   $('mpCode').onkeydown = e => { if (e.key === 'Enter') startJoin(); }; $('mpCode').oninput = e => { e.target.value = N.cleanCode(e.target.value); };
   $('lMap').replaceChildren(...[[-1, 'Surprise us'], ...S.MAPS.map((m, i) => [i, `${m.name}, ${m.floors.length} ${m.floors.length > 1 ? 'floors' : 'floor'}`])].map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; })); $('lMap').onchange = e => { room.map = Number(e.target.value); share(); };
