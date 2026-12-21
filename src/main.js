@@ -6,6 +6,7 @@ import { loadAll, models, textures, clips, prop } from './assets.js';
 import { buildWorld, cull, floorShown, world, uniforms, reflections, windowsAt, clocks } from './world.js';
 import { makePost } from './post.js';
 import * as A from './audio.js';
+import { makeMulti } from './multi.js';
 const { DT, T, H, P, mid, pick } = S, $ = id => document.getElementById(id);
 
 const LOOT = [['rubber_duck_toy', 'The Rubber Duck of Destiny', .30], ['garden_gnome', 'Gerald, Lord of the Gnomes', .46], ['croissant', 'The 400-Year-Old Croissant', .30], ['carrot_cake', 'A Birthday Cake From 1806', .34], ['plunger', 'The Royal Plunger', .46],
@@ -16,7 +17,7 @@ const JOKES = ["The museum's new guard looks oddly familiar.", 'They hired the o
 const LATE = ['Thief Runs Out of Time', 'Museum Alarm Wins Again', 'Burglar Late for Own Burglary'];
 const HEADS = ['Local Thief Arrests Self', 'Burglar Outsmarted by Burglar', '“I Saw Me Coming,” Says Guard', 'Guard and Thief Share Birthday, Face', 'Thief Caught Red-Handed by Own Hands', 'Suspect Looks “Very Handsome,” Says Identical Guard'];
 
-const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [], cams: [] };
+const G = { mode: 'load', night: 1, score: 0, best: 0, guards: [], haul: [], time: 0, p: { x: 0, y: 0, z: 0, l: 0, yaw: 0, pitch: 0, walk: 0 }, torch: true, meter: 0, flash: 0, fade: 0, clouds: [], cams: [], multi: null }; // multi: set while playing hunter mode
 const store = { get(k, d) { try { const v = localStorage.getItem('owe3d-' + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('owe3d-' + k, v); } catch (e) {} } };
 G.best = Number(store.get('best', 0)) || 0;
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -94,7 +95,8 @@ function resize() {
 
 /* ---------- Guards you can see ---------- */
 const guardMats = {};
-function guardMaterial(n) {
+function guardMaterial(n, thief) {
+  if (thief && !n.includes('head')) return guardMats['thief ' + n] || (guardMats['thief ' + n] = Object.assign(guardMaterial(n).clone(), { color: new THREE.Color(.24, .27, .36) })); // Thieves wear black
   if (guardMats[n]) return guardMats[n];
   const t = textures, k = n.replace('m171_', ''), m = new THREE.MeshStandardMaterial({ map: t['g_' + k + '_col'], normalMap: t['g_' + k + '_nor'], roughness: k === 'head' ? .58 : .78, metalness: 0 });
   return guardMats[n] = m;
@@ -132,23 +134,24 @@ const xray = new THREE.ShaderMaterial({
     float rim = smoothstep(.35, .75, e); float a = max(mix(.30, .65, far), rim); gl_FragColor = vec4(mix(vec3(.75, .03, .02), vec3(2.6, .34, .22), max(rim, far * .6)), a * power * (.94 + .06 * sin(time * 9.))); }`
 });
 const V = () => new THREE.Vector3(), v1 = V(), v2 = V(), v3 = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
-function addBody(g) {
+function addBody(g, thief) {
   const rig = cloneRig(models.guard), root = new THREE.Group(), b = {}, skin = []; root.add(rig); rig.scale.setScalar(.01 * 1.0);
   rig.traverse(o => {
     if (o.isBone) b[o.name] = o;
-    if (o.isMesh) { o.material = guardMaterial(o.material.name); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; skin.push(o); }
+    if (o.isMesh) { o.material = guardMaterial(o.material.name, thief); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; skin.push(o); }
   });
   const ghost = skin.map(o => { const m = new THREE.SkinnedMesh(o.geometry, xray); m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale); o.parent.add(m); m.bind(o.skeleton, o.bindMatrix); m.frustumCulled = false; m.visible = false; m.renderOrder = 20; return m; });
   const mixer = new THREE.AnimationMixer(rig), act = {};
   for (const n of ['walk', 'look', 'cough']) { act[n] = mixer.clipAction(clips[n]); act[n].play(); act[n].setEffectiveWeight(n === 'walk' ? 1 : 0); }
   mixer.setTime(Math.random() * 3);
-  const beam = new THREE.Mesh(beamGeo, beamMaterial()); beam.frustumCulled = false; beam.renderOrder = 3;
+  const beam = new THREE.Mesh(beamGeo, beamMaterial()); beam.frustumCulled = false; beam.renderOrder = 3; if (thief) beam.material.uniforms.tint.value.set(1, .86, .66);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: flare(), color: 0xdfe9ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   const lamp = flashlight();
   scene.add(root, beam, glow, lamp);
   g.body = { root, b, skin, ghost, mixer, act, w: { walk: 1, look: 0, cough: 0 }, beam, glow, lamp, step: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1) };
 }
 function dropBody(g) { const b = g.body; if (!b) return; scene.remove(b.root, b.beam, b.glow, b.lamp); b.beam.material.dispose(); b.glow.material.dispose(); g.body = null; }
+function hideBody(g) { const b = g.body; if (b) b.root.visible = b.beam.visible = b.glow.visible = b.lamp.visible = false; }
 function pointBone(bone, child, dir) { // Turns a bone so it points a given way in the world
   bone.getWorldPosition(v1); child.getWorldPosition(v2); v2.sub(v1).normalize();
   q1.setFromUnitVectors(v2, v3.copy(dir).normalize()); bone.getWorldQuaternion(q2); q1.multiply(q2);
@@ -161,7 +164,7 @@ function drawGuard(g, dt, close) {
   const state = stunned ? 'cough' : g.moving ? 'walk' : 'look';
   for (const n in b.w) { b.w[n] = close ? (n === 'walk' ? 1 : 0) : b.w[n] + ((n === state ? 1 : 0) - b.w[n]) * Math.min(1, dt * 7); b.act[n].setEffectiveWeight(b.w[n]); }
   b.act.walk.timeScale = close ? 0 : (g.moving || 1.4) / 1.4; if (close) b.act.walk.time = .27;
-  const show = close || (far < 3 && g.l === cam.l) || (far < 34 && floorShown(g.l) && [0, -.9, .9].some(o => S.clear(cam, o ? S.settle({ x: g.x - fz * o, z: g.z + fx * o, l: g.l }) : g))); const seen = G.reveal > 0; b.root.visible = show || seen; b.lamp.visible = show; for (const m of b.skin) m.visible = show; for (const m of b.ghost) m.visible = seen;
+  const show = close || (far < 3 && g.l === cam.l) || (far < 34 && floorShown(g.l) && [0, -.9, .9].some(o => S.clear(cam, o ? S.settle({ x: g.x - fz * o, z: g.z + fx * o, l: g.l }) : g))); const seen = G.reveal > 0 && !g.thief; b.root.visible = show || seen; b.lamp.visible = show; for (const m of b.skin) m.visible = show; for (const m of b.ghost) m.visible = seen;
   b.dir.set(fx * Math.cos(tip), close ? .0 : fy - .06, fz * Math.cos(tip)).normalize();
   if (show || seen) {
     b.mixer.update(dt); b.root.updateMatrixWorld(true);
@@ -173,8 +176,8 @@ function drawGuard(g, dt, close) {
     b.b.Bip01_R_Hand.getWorldPosition(b.pos); b.pos.addScaledVector(b.dir, .12); b.pos.y += .02;
     b.lamp.position.copy(b.pos); b.lamp.position.y -= .03; b.lamp.rotation.set(-tip, Math.atan2(b.dir.x, b.dir.z), 0, 'YXZ'); b.pos.addScaledVector(b.dir, .12);
   } else b.pos.set(g.x + fx * .4, g.y + 1.25, g.z + fz * .4);
-  const lit = floorShown(g.l), on = !stunned && !close && lit;
-  b.beam.visible = on; b.glow.visible = !stunned && lit;
+  const lit = floorShown(g.l), shine = !stunned && g.torch !== false, on = shine && !close && lit;
+  b.beam.visible = on; b.glow.visible = shine && lit;
   if (on) {
     b.beam.position.copy(b.pos); b.beam.lookAt(v1.copy(b.pos).add(b.dir));
     const u = b.beam.material.uniforms, st = S.stairOf(g); u.low.value = (st ? st.l : g.l) * P; u.high.value = (st ? st.l + 1 : g.l) * P + H; for (let i = 0; i < 16; i++) { const a = g.ang - (i / 15 * 2 - 1) * S.HALF; u.reach.value[i] = S.castRay(g.l, g.x, g.z, Math.cos(a), Math.sin(a), S.RANGE_LIT); }
@@ -184,14 +187,14 @@ function drawGuard(g, dt, close) {
   b.glow.position.copy(b.pos); const gl = .18 + Math.pow(facing, 14) * Math.min(3.2, .5 + dist * .22); b.glow.scale.setScalar(close ? .25 : gl); b.glow.material.opacity = .25 + .75 * Math.pow(facing, 5);
 }
 function assignLights() { // The closest guards get real, shadow-casting light
-  const list = G.active.filter(g => g.stun <= 0 && floorShown(g.l)).map(g => { const d = S.dist(g, cam), along = Math.max(0, Math.min(S.RANGE_LIT * .8, (camera.position.x - g.x) * Math.cos(g.ang) + (camera.position.z - g.z) * Math.sin(g.ang))), mx = g.x + Math.cos(g.ang) * along, mz = g.z + Math.sin(g.ang) * along; return [g, Math.min(d, Math.hypot(mx - camera.position.x, mz - camera.position.z)) - (pool.some(p => p.g === g) ? 1.2 : 0)]; }).sort((a, b) => a[1] - b[1]).slice(0, pool.length).map(x => x[0]);
+  const list = G.active.filter(g => g.stun <= 0 && g.torch !== false && floorShown(g.l)).map(g => { const d = S.dist(g, cam), along = Math.max(0, Math.min(S.RANGE_LIT * .8, (camera.position.x - g.x) * Math.cos(g.ang) + (camera.position.z - g.z) * Math.sin(g.ang))), mx = g.x + Math.cos(g.ang) * along, mz = g.z + Math.sin(g.ang) * along; return [g, Math.min(d, Math.hypot(mx - camera.position.x, mz - camera.position.z)) - (pool.some(p => p.g === g) ? 1.2 : 0)]; }).sort((a, b) => a[1] - b[1]).slice(0, pool.length).map(x => x[0]);
   for (const p of pool) if (!list.includes(p.g)) p.g = null;
   for (const g of list) if (!pool.some(p => p.g === g)) pool.find(p => !p.g).g = g;
   for (const p of pool) {
     const l = p.light, g = p.g; if (!g) { l.intensity = 0; l.shadow.autoUpdate = false; continue; }
     l.shadow.autoUpdate = true;
     if (G.mode === 'caught' && g === G.caughtBy && G.grabbed) { l.position.set(g.x + Math.cos(g.ang) * .42, g.y + 1.05, g.z + Math.sin(g.ang) * .42); l.target.position.set(g.x, g.y + 1.66, g.z); l.intensity = 3.4; l.distance = 6; }
-    else { l.position.copy(g.body.pos); l.target.position.copy(g.body.pos).add(g.body.dir); l.intensity = 260; l.distance = opts.high ? 26 : S.castRay(g.l, g.x, g.z, Math.cos(g.ang), Math.sin(g.ang), 20) + 1; }
+    else { l.color.set(g.thief ? 0xffecd0 : 0xdfe9ff); l.position.copy(g.body.pos); l.target.position.copy(g.body.pos).add(g.body.dir); l.intensity = 260; l.distance = opts.high ? 26 : S.castRay(g.l, g.x, g.z, Math.cos(g.ang), Math.sin(g.ang), 20) + 1; }
   }
 }
 
@@ -199,37 +202,41 @@ function assignLights() { // The closest guards get real, shadow-casting light
 // The same red light twice: on the floor, exactly where the camera sees, and as a faint cone in the air
 const camShader = flat => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  uniforms: { eye: { value: new THREE.Vector3() }, axis: { value: new THREE.Vector3() }, reach: { value: new Float32Array(64) }, power: { value: 1 }, base: { value: 0 }, time: uniforms.time },
+  uniforms: { eye: { value: new THREE.Vector3() }, axis: { value: new THREE.Vector3() }, reach: { value: null }, wide: { value: 0 }, face: { value: 0 }, power: { value: 1 }, base: { value: 0 }, time: uniforms.time },
   vertexShader: 'varying vec3 vW, vN; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
-  fragmentShader: `uniform vec3 eye, axis; uniform float reach[64], power, base, time; varying vec3 vW, vN;
-    void main(){ vec3 v = vW - eye; float d = length(v.xz), q = fract(atan(v.z, v.x) / 6.2831853 + 1.) * 64.; int i = int(q) % 64; float lim = min(reach[i], reach[(i + 1) % 64]) + .12;
+  fragmentShader: `uniform vec3 eye, axis; uniform sampler2D reach; uniform float wide, face, power, base; varying vec3 vW, vN;
+    void main(){ vec3 v = vW - eye; float d = length(v.xz), az = atan(v.z, v.x), q = fract(az / 6.2831853 + 1.) * 2048.; int i = int(q) % 2048; float lim = min(texelFetch(reach, ivec2(i, 0), 0).r, texelFetch(reach, ivec2((i + 1) % 2048, 0), 0).r) + .02;
       if (d > lim || vW.y < base) discard;
-      ${flat ? `float a = acos(clamp(dot(normalize(v), axis), -1., 1.)); if (a > ${S.CAM_VIEW.toFixed(4)}) discard; float edge = smoothstep(${(S.CAM_VIEW - .035).toFixed(4)}, ${S.CAM_VIEW.toFixed(4)}, a);
+      ${flat ? `if (wide > 0.) { float w = wide - abs(atan(sin(az - face), cos(az - face))); if (w < 0.) discard; float rim = max(1. - smoothstep(0., .14, w * d), smoothstep(11.6, 11.85, d)); gl_FragColor = vec4(vec3(1., .05, .03) * (.16 + .4 * rim) * power, 1.); return; }
+      float a = acos(clamp(dot(normalize(v), axis), -1., 1.)); if (a > ${S.CAM_VIEW.toFixed(4)}) discard; float edge = smoothstep(${(S.CAM_VIEW - .035).toFixed(4)}, ${S.CAM_VIEW.toFixed(4)}, a);
       gl_FragColor = vec4(vec3(1., .05, .03) * (.16 + .55 * edge) * power, 1.);` : `float e = pow(abs(dot(normalize(vN), normalize(cameraPosition - vW))), 1.5); gl_FragColor = vec4(vec3(1., .06, .04) * e * .07 * power * exp(-length(v) * .12), 1.);`}
     }` });
 const camParts = {}, camAim = new THREE.Vector3();
-function dropCams() { for (const c of G.cams) { scene.remove(c.head, c.arm, c.floor, c.cone); c.floor.material.dispose(); c.cone.material.dispose(); c.lens.material.dispose(); } G.cams = []; }
+function dropCams() { for (const c of G.cams) { scene.remove(c.head, c.arm, c.floor, c.cone); c.reach.dispose(); c.floor.material.dispose(); c.cone.material.dispose(); c.lens.material.dispose(); } G.cams = []; }
 function placeCams() { // None on the first night, then one on each floor, then two
-  dropCams(); const per = G.night < 2 ? 0 : G.night < 5 ? 1 : 2, count = {}; if (!per) return;
+  dropCams(); const per = G.multi ? 2 : G.night < 2 ? 0 : G.night < 5 ? 1 : 2, count = {}; if (!per) return;
   if (!camParts.body) {
-    const L = S.CAM_REACH * 1.1; camParts.body = new THREE.BoxGeometry(.15, .13, .34); camParts.hood = new THREE.BoxGeometry(.19, .02, .42); camParts.hood.translate(0, .08, .04); camParts.lens = new THREE.SphereGeometry(.045, 14, 10); camParts.lens.translate(0, 0, .18); camParts.arm = new THREE.CylinderGeometry(.025, .025, .5, 10); camParts.arm.translate(0, .25, 0);
+    const L = S.CAM_REACH * 1.1; camParts.body = new THREE.BoxGeometry(.15, .13, .34); camParts.hood = new THREE.BoxGeometry(.19, .02, .42); camParts.hood.translate(0, .08, .04); camParts.lens = new THREE.SphereGeometry(.045, 14, 10); camParts.lens.translate(0, 0, .18); camParts.arm = new THREE.CylinderGeometry(.025, .025, .5, 10); camParts.arm.translate(0, .25, 0); camParts.arm.rotateX(-Math.PI / 2);
     camParts.cone = new THREE.ConeGeometry(Math.tan(S.CAM_VIEW) * L, L, 36, 1, true); camParts.cone.translate(0, -L / 2, 0); camParts.cone.rotateX(-Math.PI / 2); camParts.floor = new THREE.CircleGeometry(S.CAM_REACH, 48); camParts.floor.rotateX(-Math.PI / 2); camParts.shell = new THREE.MeshStandardMaterial({ color: 0x9a9da3, roughness: .5, metalness: .3 });
   }
   for (const spot of S.camSpots()) {
     count[spot.l] = (count[spot.l] || 0) + 1; if (count[spot.l] > per) continue;
     const c = S.makeCam(spot), M = camParts; c.head = new THREE.Group(); c.lens = new THREE.Mesh(M.lens, new THREE.MeshBasicMaterial({ color: 0xff2010 })); c.head.add(new THREE.Mesh(M.body, M.shell), new THREE.Mesh(M.hood, M.shell), c.lens); c.arm = new THREE.Mesh(M.arm, M.shell);
     c.floor = new THREE.Mesh(M.floor, camShader(true)); c.cone = new THREE.Mesh(M.cone, camShader(false)); c.floor.renderOrder = 2; c.cone.renderOrder = 3; c.cone.frustumCulled = false;
-    c.head.position.set(c.x, c.y, c.z); c.arm.position.copy(c.head.position); c.cone.position.copy(c.head.position); c.floor.position.set(c.x, c.l * P + .03, c.z);
-    for (const m of [c.floor, c.cone]) { const u = m.material.uniforms; u.eye.value.set(c.x, c.y, c.z); u.base.value = c.l * P + .01; for (let i = 0; i < 64; i++) { const a = i / 64 * Math.PI * 2; u.reach.value[i] = S.castRay(c.l, c.x, c.z, Math.cos(a), Math.sin(a), S.CAM_REACH - .12); } }
+    c.head.position.set(c.x, c.y, c.z); c.arm.position.copy(c.head.position); c.arm.rotation.y = Math.atan2(Math.cos(c.face), Math.sin(c.face)); c.cone.position.copy(c.head.position); c.floor.position.set(c.x, c.l * P + .03, c.z);
+    const far = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const a = i / 2048 * Math.PI * 2; far[i] = S.castRay(c.l, c.x, c.z, Math.cos(a), Math.sin(a), S.CAM_REACH - .12); }
+    c.reach = new THREE.DataTexture(far, 2048, 1, THREE.RedFormat, THREE.FloatType); c.reach.needsUpdate = true; // How far it sees in every direction
+    for (const m of [c.floor, c.cone]) { const u = m.material.uniforms; u.eye.value.set(c.x, c.y, c.z); u.base.value = c.l * P + .01; u.reach.value = c.reach; u.face.value = c.face; u.wide.value = G.multi ? c.turn : 0; }
     scene.add(c.head, c.arm, c.floor, c.cone); G.cams.push(c);
   }
 }
 function drawCams() {
-  for (const c of G.cams) {
-    const on = floorShown(c.l), a = c.face + c.side, k = Math.cos(c.down); c.head.visible = c.arm.visible = on; c.floor.visible = c.cone.visible = on && c.blind <= 0; if (!on) continue;
+  const M = G.multi;
+  for (const [i, c] of G.cams.entries()) {
+    const on = floorShown(c.l) && !(M && M.cam === c), a = c.face + c.side, k = Math.cos(c.down); c.head.visible = c.arm.visible = on; c.floor.visible = on && c.blind <= 0 && !(M && M.hunter); c.cone.visible = c.floor.visible && !M; if (!on) continue;
     camAim.set(Math.cos(a) * k, -Math.sin(c.down), Math.sin(a) * k); c.head.rotation.set(c.down, Math.atan2(camAim.x, camAim.z), 0, 'YXZ'); c.cone.rotation.copy(c.head.rotation);
-    for (const m of [c.floor, c.cone]) { m.material.uniforms.axis.value.copy(camAim); m.material.uniforms.power.value = c.seen ? 1.7 + .5 * Math.sin(uniforms.time.value * 14) : 1; }
-    c.lens.material.color.setRGB(c.blind > 0 ? .05 : c.seen ? 4 : 1.6, .05, .03);
+    for (const m of [c.floor, c.cone]) { m.material.uniforms.axis.value.copy(camAim); m.material.uniforms.power.value = M ? M.camPower(i) : c.seen ? 1.7 + .5 * Math.sin(uniforms.time.value * 14) : 1; }
+    c.lens.material.color.setRGB(c.blind > 0 ? .05 : c.seen || (M && M.watchedCam(i)) ? 4 : 1.6, .05, .03);
   }
 }
 let nextAlert = 0;
@@ -297,6 +304,7 @@ function timeUp() { // The alarm goes off and the doors lock
   Object.assign(G, { why: 'time', mode: 'caught', timer: 1.7, caughtBy: null, seenBy: null, meter: 0, reveal: 0, grabbed: false, photo: false }); A.sting(true); hud(); say('');
 }
 function over() {
+  if (G.multi) return G.multi.caughtDone();
   G.mode = 'over'; if (document.pointerLockElement) document.exitPointerLock();
   const late = G.why === 'time'; $('headline').textContent = late ? pick(LATE) : pick(HEADS);
   $('story').textContent = late ? `The alarm went off on night ${G.night} ${G.has ? 'with the treasure already in the bag. The thief was still looking for the door' : 'before the thief even found the treasure'}. “I thought I had ages,” says the thief.` : `The thief was caught on night ${G.night} by the guard from night ${G.caughtBy.night}, ${G.why === 'touch' ? 'after walking right into them' : 'after standing in their flashlight beam'}. “I just had a feeling,” says the guard.`;
@@ -307,21 +315,24 @@ function over() {
 }
 
 /* ---------- Simulation ---------- */
+function move(w, block) { // One step of walking. Returns whether you were running
+  const p = G.p, run = w.run && (w.x || w.y), sp = run ? S.RUN : S.WALK, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
+  const ox = p.x, oz = p.z, floor = p.l;
+  S.movePlayer(p, (w.x * cs + w.y * sn) * sp, (-w.x * sn + w.y * cs) * sp, block);
+  const moved = Math.hypot(p.x - ox, p.z - oz); G.walked += moved; if (run) G.ran += moved; G.clock += DT; p.speed = moved / DT;
+  const before = Math.floor(p.walk); p.walk += moved / (run ? 1.15 : .82);
+  if (Math.floor(p.walk) !== before) A.step(null, false, run ? .30 : .11);
+  const last = G.rec[G.rec.length - 1]; if (Math.hypot(p.x - last.x, p.z - last.z) >= .3) G.rec.push(here()); if (p.l !== floor) hud();
+  return run;
+}
 function step() {
-  G.time += DT;
+  G.time += DT; if (G.multi && G.multi.active) return G.multi.step();
   if (G.mode === 'title') { G.demo.forEach(g => S.stepGuard(g, 1.4)); return; }
   if (G.mode === 'intro') { if ((G.timer -= DT) <= 0) begin(); return; }
   if (G.mode === 'won') { if ((G.timer -= DT) <= 0) { G.night++; startNight(); } return; }
   if (G.mode === 'caught') { stepCaught(); return; }
   if (G.mode !== 'play') return;
-  const p = G.p, w = wish(), run = w.run && (w.x || w.y), sp = run ? S.RUN : S.WALK, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
-  const ox = p.x, oz = p.z, floor = p.l;
-  S.movePlayer(p, (w.x * cs + w.y * sn) * sp, (-w.x * sn + w.y * cs) * sp, G.block);
-  const moved = Math.hypot(p.x - ox, p.z - oz); G.walked += moved; if (run) G.ran += moved; G.clock += DT; p.speed = moved / DT;
-  const before = Math.floor(p.walk); p.walk += moved / (run ? 1.15 : .82);
-  if (Math.floor(p.walk) !== before) A.step(null, false, run ? .30 : .11);
-  const last = G.rec[G.rec.length - 1]; if (Math.hypot(p.x - last.x, p.z - last.z) >= .3) G.rec.push(here()); if (p.l !== floor) hud();
-
+  const p = G.p, run = move(wish(), G.block);
   const speed = S.guardSpeed(G.night), range = G.torch ? S.RANGE_LIT : S.RANGE_DARK; G.grace -= DT;
   let rise = 0, by = null;
   for (const g of G.guards) {
@@ -353,21 +364,26 @@ function stepCaught() {
   }
   if (G.timer <= 0) over();
 }
-function begin() { if (G.mode !== 'intro') return; G.mode = 'play'; show(null); hud(); }
+function begin() { if (G.mode !== 'intro' || G.multi) return; G.mode = 'play'; show(null); hud(); }
 function useSmoke() {
+  if (G.multi) return G.multi.hunter ? G.multi.swap() : G.mode === 'play' && G.multi.smoke();
   if (G.mode !== 'play' || !G.smoke || G.smokeRest > 0) return; G.smoke--; G.smokeRest = SMOKE_REST; G.meter = 0; G.seenBy = null; A.smoke(); hud();
   G.guards.forEach(g => { if (S.dist(g, G.p) < 9 && S.clear(g, G.p)) { g.stun = 5; A.cough({ x: g.x, y: g.y + 1.6, z: g.z }); say(`Guard from night ${g.night}: “Cough! Not my own smoke bomb!”`); } });
   for (const c of G.cams) if (c.l === G.p.l && Math.hypot(c.x - G.p.x, c.z - G.p.z) < 9) c.blind = 5;
-  for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(G.p.x, G.p.y + .4, G.p.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
+  puff(G.p);
 }
-function useGoggles() { if (G.mode !== 'play' || !G.goggles || G.reveal > 0 || G.gogRest > 0) return; G.goggles--; G.reveal = 10; A.goggles(true); hud(); }
-function toggleTorch() { if (G.mode !== 'play') return; G.torch = !G.torch; A.click(); hud(); }
+function puff(at) {
+  for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d8490, transparent: true, depthWrite: false, rotation: Math.random() * 6 })), a = Math.random() * 7, r = Math.random(); s.position.set(at.x, at.y + .4, at.z); s.userData = { vx: Math.cos(a) * r * 3.4, vy: .3 + Math.random() * 1.1, vz: Math.sin(a) * r * 3.4, t: 0, life: 3.6 + Math.random() * 1.6 }; s.renderOrder = 4; scene.add(s); G.clouds.push(s); }
+}
+function useGoggles() { if (G.multi) return G.multi.hunter ? G.multi.cycle(-1) : G.mode === 'play' && G.multi.goggles(); if (G.mode !== 'play' || !G.goggles || G.reveal > 0 || G.gogRest > 0) return; G.goggles--; G.reveal = 10; A.goggles(true); hud(); }
+function next() { if (G.multi) G.multi.hunter ? G.multi.cycle(1) : G.multi.next(); }
+function toggleTorch() { if (G.mode !== 'play' || (G.multi && (G.multi.hunter || G.multi.out || G.multi.menu))) return; G.torch = !G.torch; A.click(); hud(); }
 
 /* ---------- Controls that can be changed ---------- */
-const ACTIONS = [['forward', 'Walk forward', 'KeyW'], ['back', 'Walk back', 'KeyS'], ['left', 'Step left', 'KeyA'], ['right', 'Step right', 'KeyD'], ['run', 'Run', 'ShiftLeft'], ['light', 'Flashlight', 'KeyF'], ['smoke', 'Smoke bomb', 'Space'], ['goggles', 'Goggles', 'KeyQ'], ['pause', 'Pause', 'KeyP'], ['mute', 'Sound on or off', 'KeyM'], ['full', 'Full screen', 'Enter']];
+const ACTIONS = [['forward', 'Walk forward', 'KeyW'], ['back', 'Walk back', 'KeyS'], ['left', 'Step left', 'KeyA'], ['right', 'Step right', 'KeyD'], ['run', 'Run', 'ShiftLeft'], ['light', 'Flashlight', 'KeyF'], ['smoke', 'Smoke (hunter: guards or cameras)', 'Space'], ['goggles', 'Goggles (hunter: previous)', 'KeyQ'], ['next', 'Next (hunter mode)', 'KeyE'], ['pause', 'Pause', 'KeyP'], ['mute', 'Sound on or off', 'KeyM'], ['full', 'Full screen', 'Enter']];
 const ARROWS = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right' }, same = c => c === 'ShiftRight' ? 'ShiftLeft' : c; // Either Shift key works
 const standard = () => Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); let binds = standard(), rebinding = null;
-try { const b = JSON.parse(store.get('keys', '{}')); for (const a in binds) if (typeof b[a] === 'string') binds[a] = b[a]; if (new Set(Object.values(binds)).size < ACTIONS.length) binds = standard(); } catch (e) {}
+try { const b = JSON.parse(store.get('keys', '{}')); for (const a in binds) if (typeof b[a] === 'string') binds[a] = b[a]; if (!b.next) binds.next = ['KeyE', 'KeyR', 'KeyT', 'KeyG', 'KeyB', 'KeyV', 'KeyC', 'KeyX', 'KeyZ', 'KeyY', 'KeyU', 'KeyH'].find(k => !Object.entries(binds).some(([a, c]) => a !== 'next' && c === k)); if (new Set(Object.values(binds)).size < ACTIONS.length) binds = standard(); } catch (e) {}
 const action = code => Object.keys(binds).find(a => binds[a] === same(code)) || ARROWS[code];
 const keyName = a => { const c = binds[a]; return c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : ({ ShiftLeft: 'Shift', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backquote: '`' })[c] || c.replace(/([a-z])([A-Z0-9])/g, '$1 $2'); };
 const walkKeys = () => ['forward', 'left', 'back', 'right'].map(keyName), thumb = n => (n === 'walk') !== opts.swap ? 'left' : 'right';
@@ -387,7 +403,7 @@ function drawKeys() {
   document.body.classList.toggle('swap', opts.swap); G.lastHint = null;
 }
 function openPanel(id) { G.panel = id; rebinding = null; $('keyNote').textContent = ''; drawKeys(); show(id); $(id).scrollTop = 0; $(id).querySelector('.back').focus({ preventScroll: true }); }
-function closePanel() { G.panel = null; rebinding = null; show(G.mode === 'pause' ? 'paused' : 'title'); }
+function closePanel() { G.panel = null; rebinding = null; show(G.mode === 'pause' || (G.multi && G.multi.menu) ? 'paused' : 'title'); }
 
 /* ---------- Input ---------- */
 const keys = new Set(), MOVE = { forward: [0, -1], back: [0, 1], left: [-1, 0], right: [1, 0] }; // Held actions, not held keys
@@ -402,15 +418,15 @@ function wish() {
 }
 addEventListener('keydown', e => {
   if (rebinding) return takeKey(e);
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT)$/.test(e.target.tagName) && ['mp', 'lobby'].some(i => !$(i).hidden)) return;
   if (G.panel) { if (e.code === 'Escape') closePanel(); return; }
   const playing = ['play', 'intro', 'won', 'caught'].includes(G.mode), a = action(e.code);
   if (MOVE[a] || a === 'run') { keys.add(a); if (playing) e.preventDefault(); if (G.mode === 'intro' && MOVE[a] && !e.repeat && G.timer < G.introLen - .7) begin(); }
   if (playing && (a || e.code === 'Space')) e.preventDefault();
   if (e.repeat) return;
-  if (G.mode === 'intro' && (e.code === 'Space' || a === 'smoke')) begin(); else if (a === 'smoke') useSmoke();
+  if (G.mode === 'intro' && !G.multi && (e.code === 'Space' || a === 'smoke')) begin(); else if (a === 'smoke') useSmoke();
   if (a === 'full' && playing) fullscreen();
-  if (a === 'light') toggleTorch(); if (a === 'goggles') useGoggles(); if (a === 'mute') setMute(!A.isMuted());
+  if (a === 'light') toggleTorch(); if (a === 'goggles') useGoggles(); if (a === 'next') next(); if (a === 'mute') setMute(!A.isMuted());
   if (a === 'pause' || e.code === 'Escape') G.mode === 'pause' ? resume() : pause();
 });
 addEventListener('keyup', e => { const a = action(e.code); if (a) keys.delete(a); });
@@ -441,12 +457,12 @@ $('view').addEventListener('touchmove', e => e.preventDefault(), { passive: fals
 function drawStick() { const s = $('stick'); s.hidden = !stick; if (!stick) return; s.style.left = stick.ox + 'px'; s.style.top = stick.oy + 'px'; const dx = stick.x - stick.ox, dy = stick.y - stick.oy, m = Math.hypot(dx, dy), k = m > 78 ? 78 / m : 1; s.firstElementChild.style.transform = `translate(${dx * k}px,${dy * k}px)`; s.classList.toggle('run', m > 74); }
 
 /* ---------- Screens and heading ---------- */
-function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over', 'options', 'help']) $(s).hidden = s !== id; $('menu').hidden = id !== 'title' && id !== 'paused'; if (!$('menu').hidden) $(id).querySelector('.slot').append($('menu')); document.body.dataset.mode = G.mode; }
-function pause() { if (!['play', 'intro', 'won', 'caught'].includes(G.mode)) return; if (G.mode === 'caught') return; G.was = G.mode; G.mode = 'pause'; keys.clear(); stick = look = null; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); show('paused'); $('resume').focus(); }
-function resume() { if (G.mode !== 'pause') return; G.panel = null; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
+function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over', 'options', 'help', 'mp', 'lobby', 'mend']) $(s).hidden = s !== id; $('menu').hidden = id !== 'title' && id !== 'paused'; if (!$('menu').hidden) $(id).querySelector('.slot').append($('menu')); document.body.dataset.mode = G.mode; }
+function pause() { if (G.multi) { if (G.multi.active && !G.multi.menu) G.multi.toggleMenu(); return; } if (!['play', 'intro', 'won', 'caught'].includes(G.mode)) return; if (G.mode === 'caught') return; G.was = G.mode; G.mode = 'pause'; keys.clear(); stick = look = null; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); show('paused'); $('resume').focus(); }
+function resume() { if (G.multi) { G.multi.close(true); A.start(); return; } if (G.mode !== 'pause') return; G.panel = null; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
 function say(t) { $('caption').textContent = t; $('caption').classList.toggle('on', !!t); G.caption = t ? 3.6 : 0; }
 function hud() {
-  document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('floor').textContent = S.LEVELS > 1 ? `Floor ${G.p.l + 1} of ${S.LEVELS}` : ''; $('score').textContent = `Stolen ${G.score}   Best ${G.best}`;
+  document.body.dataset.mode = G.mode; $('night').textContent = 'Night ' + G.night; $('floor').textContent = S.LEVELS > 1 ? `Floor ${G.p.l + 1} of ${S.LEVELS}` : ''; $('score').textContent = G.multi ? G.multi.score() : `Stolen ${G.score}   Best ${G.best}`; $('mNext').hidden = !G.multi || !(G.multi.hunter || G.multi.out); document.body.classList.toggle('out', !!G.multi && G.multi.out); if (G.multi) $('mSwapText').textContent = G.multi.cam ? 'Guards' : 'Cameras';
   $('goggles').hidden = G.night < 3; gear(); $('torch').classList.toggle('off', !G.torch); coach();
 }
 const climbHint = up => `The treasure is ${up > 0 ? 'upstairs' : 'downstairs'}. Follow the white stairs mark at the top.`;
@@ -463,7 +479,8 @@ function goal() { return G.has ? { x: mid(G.exit[0]), y: G.exit[4] * P, z: mid(G
 let stairsTo = null, stairsAt = 0; // The staircase to take next, when the goal is on another floor
 function coach() {
   let h = ''; const p = G.p;
-  if (G.mode === 'play') {
+  if (G.multi) { stairsAt = G.time; const to = goal(); stairsTo = !G.multi.hunter && to.l !== p.l ? S.nextStairs(p, G.has ? G.exit : G.tre) : null; if (G.mode === 'play') h = G.multi.hint(); }
+  else if (G.mode === 'play') {
     const to = goal(), up = to.l - p.l; if (!up || G.time - stairsAt > .2 || G.time < stairsAt) { stairsAt = G.time; stairsTo = up ? S.nextStairs(p, G.has ? G.exit : G.tre) : null; }
     const tx = to.x, tz = to.z, off = Math.abs((S.bearing(tx - p.x, tz - p.z) + p.yaw * 180 / Math.PI + 900) % 360 - 180), near = !up && Math.hypot(tx - p.x, tz - p.z) < 5;
     if (!touch && !document.pointerLockElement && G.looked < .3) h = 'Click the screen, then move the mouse to look around.';
@@ -508,10 +525,10 @@ function drawCompass() {
   const t = `${feet} ft ${S.compass(brg)}` + (up ? `, ${Math.abs(up)} ${Math.abs(up) === 1 ? 'floor' : 'floors'} ${up > 0 ? 'up' : 'down'}` : ''); if (G.lastDist !== t) { G.lastDist = t; $('dist').textContent = t; } const n = G.has ? 'Exit' : G.loot[1]; if (G.lastName !== n) { G.lastName = n; $('what').textContent = n; } $('where').style.color = col;
 }
 function setMute(v) { A.mute(v); $('mute').classList.toggle('off', v); $('mute').setAttribute('aria-label', v ? 'Turn sound on' : 'Mute sound'); }
-$('start').onclick = newGame; $('again').onclick = newGame; $('restart').onclick = newGame; $('resume').onclick = resume;
+$('start').onclick = newGame; $('again').onclick = newGame; $('restart').onclick = () => G.multi ? G.multi.leave() : newGame(); $('resume').onclick = resume;
 for (const b of document.querySelectorAll('.faster')) b.onclick = () => { store.set('high', 0); location.reload(); };
 $('pauseBtn').onclick = () => { $('pauseBtn').blur(); pause(); }; $('mute').onclick = () => { $('mute').blur(); setMute(!A.isMuted()); };
-$('smoke').onclick = () => { $('smoke').blur(); useSmoke(); }; $('goggles').onclick = () => { $('goggles').blur(); useGoggles(); }; $('torch').onclick = () => { $('torch').blur(); toggleTorch(); };
+$('smoke').onclick = () => { $('smoke').blur(); useSmoke(); }; $('goggles').onclick = () => { $('goggles').blur(); useGoggles(); }; $('mNext').onclick = () => { $('mNext').blur(); next(); }; $('mSwap').onclick = () => { $('mSwap').blur(); useSmoke(); }; $('mPrev').onclick = () => { $('mPrev').blur(); useGoggles(); }; $('torch').onclick = () => { $('torch').blur(); toggleTorch(); };
 $('scares').checked = opts.scares; $('scares').onchange = e => { opts.scares = e.target.checked; store.set('scares', opts.scares ? 1 : 0); };
 $('bright').value = opts.bright; $('bright').oninput = e => { opts.bright = Number(e.target.value); store.set('bright', opts.bright); };
 $('high').checked = opts.high; $('high').onchange = e => { store.set('high', e.target.checked ? 1 : 0); $('reload').hidden = e.target.checked === opts.high; };
@@ -526,12 +543,31 @@ addEventListener('resize', () => renderer && resize());
 $('view').addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); G.mode = 'load'; show('loading'); if (document.pointerLockElement) document.exitPointerLock(); $('loadText').textContent = 'The graphics stopped. Your best score is saved.'; $('crash').hidden = false; });
 $('crash').onclick = () => location.reload();
 
+/* ---------- Hunter mode ---------- */
+const multi = makeMulti({
+  G, store, touch, LOOT, show, say, hud, coach, set, keyName, wish, lock, move, puff, caught, timeUp, stepCaught, addBody, dropBody, hideBody, scene: () => scene, lootObj: () => lootObj,
+  freeze() { keys.clear(); stick = look = null; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); },
+  openMap(n, done) { // Everyone builds the same museum from its number
+    G.mode = 'load'; G.active = []; dropCams(); Object.assign(G, { seenBy: null, reveal: 0, meter: 0 }); for (const g of [...G.guards, ...(G.demo || [])]) dropBody(g); G.guards = []; G.demo = null; built = false;
+    $('bar').style.width = '60%'; $('loadText').textContent = `Opening ${S.MAPS[n].name}`; show('loading'); $('restart').textContent = 'Leave the match'; $('pauseText').textContent = 'The match keeps going while this is open.';
+    setTimeout(() => { try { S.useMap(n); buildWorld(scene); done(); $('loadText').textContent = 'Waiting for the others'; } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; $('crash').hidden = false; } }, 60);
+  },
+  night({ night, secs, my, nowhere }) {
+    Object.assign(G, { mode: 'intro', night, timer: secs, introLen: secs, looked: 0, walked: 0, ran: 0, clock: 0, why: '', ent: my ? my.ent : S.DOORS[0], exit: my ? my.exit : S.DOORS[0], tre: my ? my.tre : [1, 1, 0, 0, 0], loot: my ? my.loot : LOOT[0], has: false, left: S.FIND_TIME, smoke: USES, smokeRest: 0, goggles: my ? my.goggles : 0, gogRest: 0, reveal: 0, meter: 0, seenBy: null, caughtBy: null, grabbed: false, pulse: 0, shock: 0, torch: true, rec: [], grabAt: 0 });
+    const p = G.p; if (my) { Object.assign(p, { x: mid(my.ent[0]), y: my.ent[4] * P, z: mid(my.ent[1]), l: my.ent[4], pitch: 0, walk: 0, speed: 0, yaw: Math.atan2(my.ent[2], my.ent[3]) }); } G.rec = [here()];
+    G.block = my ? { x: mid(my.tre[0]), y: my.tre[4] * P, z: mid(my.tre[1]), l: my.tre[4], r: .36 } : nowhere; pedestal.position.set(G.block.x, G.block.y, G.block.z);
+    lootObj.clear(); if (my) { const o = prop(G.loot[0], G.loot[2], 'max'); o.position.y = 1.06; lootObj.add(o); } lootObj.position.copy(pedestal.position);
+    G.active = G.guards; world.setExit(G.exit, false); placeCams(); $('card').hidden = true; $('iMap').hidden = night > 1; $('iMap').textContent = `${S.MAP.name}, ${S.LEVELS} ${S.LEVELS === 1 ? 'floor' : 'floors'}`;
+    $('iNight').textContent = `Night ${night} of 5`; $('iName').textContent = G.loot[1]; $('iSteal').hidden = !my; say(''); if (!multi.menu) show('intro'); else document.body.dataset.mode = G.mode; lock(); if (night > 1) A.door();
+  }
+});
+
 /* ---------- Each frame ---------- */
 const torchDir = new THREE.Vector3(0, 0, -1), fwd = V();
 let storm = { next: 5, t: 9, power: 0 }, beat = 0, tickT = 0, tock = false, nextCreak = 12, flick = 0, nextFlick = 20, hemiBase = .42;
 function frameWorld(dt) {
   const mode = G.mode === 'pause' ? G.was : G.mode, p = G.p, title = mode === 'title' || mode === 'load';
-  uniforms.time.value += dt;
+  uniforms.time.value += dt; if (G.multi) G.multi.frame(); const W = G.multi && G.mode !== 'over' ? G.multi.cam : null; // W: the security camera being watched
   // Lightning and thunder
   storm.t += dt; if ((storm.next -= dt) < 0) { storm = { next: 9 + Math.random() * 17, t: 0, power: .45 + Math.random() * .55 }; A.thunder(storm.power, 2.6 - storm.power * 2.3); }
   const s = storm.t; G.flash = storm.power * (Math.exp(-s * 16) + (s > .13 ? .85 * Math.exp(-(s - .13) * 7) : 0) + (s > .42 ? .4 * Math.exp(-(s - .42) * 9) : 0)) * (s < 3 ? 1 : 0); uniforms.flash.value = G.flash;
@@ -542,6 +578,8 @@ function frameWorld(dt) {
     const bob = Math.sin(p.walk * Math.PI * 2 * .5) * .022, up = Math.abs(Math.cos(p.walk * Math.PI)) * .03; G.shock = Math.max(0, (G.shock || 0) - dt * 1.1);
     const j = G.shock * .035; camera.position.set(p.x + Math.cos(p.yaw) * bob + (Math.random() - .5) * j, p.y + CAM_H + up - .015 + (Math.random() - .5) * j, p.z - Math.sin(p.yaw) * bob); camera.rotation.set(p.pitch + (Math.random() - .5) * j, p.yaw + (Math.random() - .5) * j, bob * .12);
   }
+  if (W) { camera.position.set(W.x, W.y, W.z); camera.rotation.set(-.4, -W.face - Math.PI / 2, 0); post.wide.eye.copy(camera.position); post.wide.face = W.face; post.wide.half = W.turn; post.wide.quad.material.uniforms.time.value = uniforms.time.value; post.wide.quad.material.uniforms.dead.value = W.blind > 0 ? 1 : 0; hemi.intensity += 1.5; }
+  post.setWide(W); scene.fog.density = W ? .008 : .022; torch.angle = G.multi && G.multi.hunter ? S.HALF + .05 : .60;
   cam.x = camera.position.x; cam.z = camera.position.z; if (!title) { cam.l = p.l; cam.y = p.y; } cull(cam);
   camera.updateMatrixWorld(); camera.getWorldDirection(fwd); torchDir.lerp(fwd, Math.min(1, dt * 14)).normalize();
   // Your flashlight
@@ -555,7 +593,7 @@ function frameWorld(dt) {
   G.eye = (G.eye || 1) + (Math.max(.07, Math.min(1, Math.pow(lit / 6, 1.5))) - (G.eye || 1)) * Math.min(1, dt * 5); // Eyes adjust to bright, close surfaces
   torch.intensity = 300 * on * dim * G.eye; torch.shadow.autoUpdate = on > 0;
   bounce.position.copy(camera.position).addScaledVector(torchDir, Math.max(.3, Math.min(hit * .5, hit - .9))); { let room = 1; for (let i = 0; i < 8; i++) room = Math.min(room, S.castRay(cam.l, bounce.position.x, bounce.position.z, Math.cos(i * .785), Math.sin(i * .785), 1)); bounce.intensity = on * dim * Math.min(3, 12 / (1 + hit * hit * .5)) * room * room; } // Dimmer beside a wall, so it never leaves a hot spot
-  dust.material.uniforms.dir.value.copy(torchDir); dust.material.uniforms.on.value = on * dim; viewTorch.visible = !title && !G.grabbed && G.mode !== 'over';
+  dust.material.uniforms.dir.value.copy(torchDir); dust.material.uniforms.on.value = on * dim; viewTorch.visible = !title && !W && !(G.multi && G.multi.out && !G.multi.watching && G.mode !== 'caught') && !G.grabbed && G.mode !== 'over';
   viewTorch.position.set(.17 + Math.sin(p.walk * Math.PI) * .006, -.15 + Math.abs(Math.cos(p.walk * Math.PI)) * .006, -.34); viewTorch.rotation.set(.07, Math.PI + .09, 0);
   if (G.grabbed) { bounce.position.copy(camera.position); bounce.position.y -= .35; bounce.intensity = .9; }
   const rv = G.reveal > 0 ? Math.min(1, G.reveal) * Math.min(1, (10 - G.reveal) * 4 + .05) : 0; xray.uniforms.power.value = rv; post.look.scan.value = rv;
@@ -584,7 +622,7 @@ function frameWorld(dt) {
   const arc = $('arc'); if (G.seenBy && G.mode === 'play' && G.meter > 0) { const g = G.seenBy, rel = S.bearing(g.x - p.x, g.z - p.z) + p.yaw * 180 / Math.PI; arc.style.opacity = Math.min(1, .35 + G.meter); arc.style.transform = `rotate(${rel}deg)`; } else arc.style.opacity = 0;
   const L = post.look; L.time.value = uniforms.time.value; L.danger.value += ((G.mode === 'over' ? 0 : G.mode === 'caught' && G.grabbed ? .15 : G.meter) - L.danger.value) * Math.min(1, dt * 9); L.shock.value = G.shock || 0;
   let fade = 1; if (G.mode === 'won') fade = Math.max(0, G.timer / 1.5 * 1.4 - .3); if (G.mode === 'intro') { fade = Math.min(1, (G.introLen - G.timer) * .8); drawRoute(); } if (G.mode === 'caught') fade = !G.caughtBy ? Math.min(1, G.timer * 1.4) : opts.scares ? (G.grabbed ? Math.min(1, G.timer * 3) : .05 + Math.max(0, (G.timer - 1.95) * 6)) : G.grabbed ? Math.min(1, (1.3 - G.timer) * 5, G.timer * 3) : Math.max(0, (G.timer - 1.32) * 4); if (G.mode === 'over') fade = .25; L.fade.value = fade;
-  if (!title && G.mode !== 'over') drawCompass();
+  if (!title && G.mode !== 'over' && !(G.multi && (G.multi.hunter || G.multi.out))) drawCompass();
 }
 // The guard's staff photo, taken once while loading
 function mugshot() {
@@ -625,5 +663,5 @@ async function boot() {
     show('title'); hud(); requestAnimationFrame(frame);
   } catch (e) { console.error(e); $('loadText').textContent = 'Something went wrong while loading: ' + e.message; }
 }
-window.OWE = { G, S, opts, stepCams, cam, floorShown, openMap(n) { for (const g of G.guards) dropBody(g); G.guards = []; S.useMap(n); buildWorld(scene); G.map = n; G.night = 1; startNight(); }, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
+window.OWE = { multi, G, S, opts, stepCams, cam, floorShown, openMap(n) { for (const g of G.guards) dropBody(g); G.guards = []; S.useMap(n); buildWorld(scene); G.map = n; G.night = 1; startNight(); }, step, frameWorld, newGame, startNight, begin, win, caught, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get post() { return post; }, storm: () => storm, world };
 boot();

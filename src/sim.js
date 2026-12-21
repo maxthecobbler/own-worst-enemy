@@ -378,20 +378,26 @@ export function sees(g, o, range) {
   return clear(g, o);
 }
 
-/* Security cameras: a 45 degree view, turning 170 degrees side to side and 90 degrees up and down */
-export const CAM_VIEW = Math.PI / 8 /* half of 45 degrees */, CAM_SIDE = 85 * Math.PI / 180, CAM_DOWN = Math.PI / 2, CAM_REACH = 12, CAM_Y = 3.3;
-export function camSpots() { // Two corners on each floor: the ones that look over the most space
-  const out = [];
+/* Security cameras: a 45 degree view, turning 170 degrees side to side on a flat wall, 90 in a corner so it never
+   points into the walls beside it, and 90 degrees up and down */
+export const CAM_VIEW = Math.PI / 8 /* half of 45 degrees */, CAM_SIDE = 85 * Math.PI / 180, CAM_CORNER = Math.PI / 4, CAM_DOWN = Math.PI / 2, CAM_REACH = 12, CAM_Y = 3.3;
+export function camSpots() { // Two on each floor: a corner first, then a flat wall well away from it. The ones that look over the most space
+  const out = [], off = T / 2 - 0.32;
   for (let l = 0; l < LEVELS; l++) {
-    const all = [];
-    for (let r = 1; r < ROWS - 1; r++) for (let c = 1; c < COLS - 1; c++) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      if (tile(l, c, r) !== '.' || tile(l, c + sx, r) !== '#' || tile(l, c, r + sz) !== '#') continue;
-      const x = mid(c) + sx * (T / 2 - 0.32), z = mid(r) + sz * (T / 2 - 0.32), face = Math.atan2(-sz, -sx); let area = 0;
-      for (let i = -8; i <= 8; i++) area += castRay(l, x, z, Math.cos(face + i * 0.09), Math.sin(face + i * 0.09), CAM_REACH);
-      all.push({ x, z, l, y: l * P + CAM_Y, face, area });
+    const corners = [], walls = [];
+    const add = (list, x, z, face, turn) => { let area = 0; for (let i = -8; i <= 8; i++) { const a = face + i / 8 * turn; area += castRay(l, x, z, Math.cos(a), Math.sin(a), CAM_REACH); } list.push({ x, z, l, y: l * P + CAM_Y, face, turn, area }); };
+    for (let r = 1; r < ROWS - 1; r++) for (let c = 1; c < COLS - 1; c++) {
+      if (tile(l, c, r) !== '.') continue;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) if (tile(l, c + sx, r) === '#' && tile(l, c, r + sz) === '#') add(corners, mid(c) + sx * off, mid(r) + sz * off, Math.atan2(-sz, -sx), CAM_CORNER);
+      // Flat walls: where two tiles meet, which is always clear of windows, paintings and doors
+      for (const s of [-1, 1]) {
+        if (tile(l, c + 1, r) === '.' && tile(l, c, r + s) === '#' && tile(l, c + 1, r + s) === '#') add(walls, (c + 1) * T, mid(r) + s * off, Math.atan2(-s, 0), CAM_SIDE);
+        if (tile(l, c, r + 1) === '.' && tile(l, c + s, r) === '#' && tile(l, c + s, r + 1) === '#') add(walls, mid(c) + s * off, (r + 1) * T, Math.atan2(0, -s), CAM_SIDE);
+      }
     }
-    all.sort((a, b) => b.area - a.area); const first = all[0]; if (!first) continue;
-    out.push(first); const second = all.find(a => Math.hypot(a.x - first.x, a.z - first.z) > 5 * T); if (second) out.push(second);
+    for (const a of [corners, walls]) a.sort((p, q) => q.area - p.area);
+    const first = corners[0] || walls[0]; if (!first) continue; out.push(first);
+    const second = [...walls, ...corners].find(a => Math.hypot(a.x - first.x, a.z - first.z) > 5 * T); if (second) out.push(second);
   }
   return out;
 }
@@ -404,6 +410,12 @@ export function camSees(cam, p) { // Judged by the feet, so it matches the red a
   if (((dx * Math.cos(a) + dz * Math.sin(a)) * Math.cos(cam.down) - dy * Math.sin(cam.down)) / n < Math.cos(CAM_VIEW)) return false;
   return d < 0.05 || (castRay(cam.l, cam.x, cam.z, dx / d, dz / d, d) >= d && rayFloor === cam.l);
 }
+// Multiplayer: the hunter sees a camera's whole range at once, so there is no sweeping
+export function camCovers(cam, p) {
+  if (cam.blind > 0 || p.l !== cam.l || stairOf(p)) return false;
+  const dx = p.x - cam.x, dz = p.z - cam.z, d = Math.hypot(dx, dz);
+  return d < 0.05 || (d <= CAM_REACH && Math.abs(wrap(Math.atan2(dz, dx) - cam.face)) <= cam.turn && castRay(cam.l, cam.x, cam.z, dx / d, dz / d, d) >= d && rayFloor === cam.l);
+}
 export function stepCam(cam, p) {
   if (cam.blind > 0) { cam.blind -= DT; cam.seen = false; cam.hold = 0; return false; }
   cam.seen = camSees(cam, p); let side, down = 0.62, speed = 0.6;
@@ -412,10 +424,10 @@ export function stepCam(cam, p) {
     side = wrap(Math.atan2(p.z - cam.z, p.x - cam.x) - cam.face); down = Math.atan2(cam.y - p.y, Math.hypot(p.x - cam.x, p.z - cam.z));
   } else {
     cam.hold = 0; cam.lost += DT; if (cam.lost < 1.5) return false; // Waits a moment where it lost you
-    side = CAM_SIDE * Math.sin(cam.phase); if (Math.abs(side - cam.side) < 0.05) cam.phase += DT * 0.28;
+    side = cam.turn * Math.sin(cam.phase); if (Math.abs(side - cam.side) < 0.05) cam.phase += DT * 0.28;
   }
   const go = (from, to) => from + Math.max(-speed * DT, Math.min(speed * DT, to - from));
-  cam.side = Math.max(-CAM_SIDE, Math.min(CAM_SIDE, go(cam.side, side))); cam.down = Math.max(0, Math.min(CAM_DOWN, go(cam.down, down)));
+  cam.side = Math.max(-cam.turn, Math.min(cam.turn, go(cam.side, side))); cam.down = Math.max(0, Math.min(CAM_DOWN, go(cam.down, down)));
   return cam.seen;
 }
 
@@ -452,7 +464,7 @@ export function beatable(ent, tre, exit, guards, night) {
   }
   return false;
 }
-function openDistance(ent, guards, night) { // How close any guard gets to the door in the first 4 seconds
+export function openDistance(ent, guards, night) { // How close any guard gets to the door in the first 4 seconds
   const sim = guards.map(g => ({ ...g })), q = spotOf(cell(ent));
   let best = Infinity;
   for (let i = 0; i < 240; i++) for (const g of sim) { stepGuard(g, guardSpeed(night)); best = Math.min(best, dist(g, q) + (g.l === q.l ? 0 : 5)); }
@@ -487,7 +499,7 @@ export function movePlayer(p, vx, vz, extra) {
   const push = (px, pz, rad) => { const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz); if (d > 1e-5 && d < rad) { p.x += dx / d * (rad - d); p.z += dz / d * (rad - d); } };
   for (let pass = 0; pass < 2; pass++) {
     for (const q of posts) if (q.l === p.l) push(q.x, q.z, q.r + PR);
-    if (extra && extra.l === p.l) push(extra.x, extra.z, extra.r + PR);
+    for (const e of extra ? [].concat(extra) : []) if (e.l === p.l) push(e.x, e.z, e.r + PR);
     const c0 = Math.floor((p.x - PR) / T), c1 = Math.floor((p.x + PR) / T), r0 = Math.floor((p.z - PR) / T), r1 = Math.floor((p.z + PR) / T);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
       if (solid(p.l, c, r)) push(Math.max(c * T, Math.min(p.x, (c + 1) * T)), Math.max(r * T, Math.min(p.z, (r + 1) * T)), PR);
