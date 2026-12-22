@@ -7,6 +7,7 @@ import { buildWorld, cull, floorShown, world, uniforms, reflections, windowsAt, 
 import { makePost } from './post.js';
 import * as A from './audio.js';
 import { makeMulti } from './multi.js';
+import { CHANGES, VERSION } from './changes.js';
 const { DT, T, H, P, mid, pick } = S, $ = id => document.getElementById(id);
 
 const LOOT = [['rubber_duck_toy', 'The Rubber Duck of Destiny', .30], ['garden_gnome', 'Gerald, Lord of the Gnomes', .46], ['croissant', 'The 400-Year-Old Croissant', .30], ['carrot_cake', 'A Birthday Cake From 1806', .34], ['plunger', 'The Royal Plunger', .46],
@@ -457,7 +458,7 @@ $('view').addEventListener('touchmove', e => e.preventDefault(), { passive: fals
 function drawStick() { const s = $('stick'); s.hidden = !stick; if (!stick) return; s.style.left = stick.ox + 'px'; s.style.top = stick.oy + 'px'; const dx = stick.x - stick.ox, dy = stick.y - stick.oy, m = Math.hypot(dx, dy), k = m > 78 ? 78 / m : 1; s.firstElementChild.style.transform = `translate(${dx * k}px,${dy * k}px)`; s.classList.toggle('run', m > 74); }
 
 /* ---------- Screens and heading ---------- */
-function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over', 'options', 'help', 'mp', 'lobby', 'mend']) $(s).hidden = s !== id; $('menu').hidden = id !== 'title' && id !== 'paused'; if (!$('menu').hidden) $(id).querySelector('.slot').append($('menu')); document.body.dataset.mode = G.mode; }
+function show(id) { for (const s of ['loading', 'title', 'intro', 'paused', 'over', 'options', 'help', 'mp', 'lobby', 'mend', 'changes']) $(s).hidden = s !== id; $('menu').hidden = id !== 'title' && id !== 'paused'; if (!$('menu').hidden) $(id).querySelector('.slot').append($('menu')); document.body.dataset.mode = G.mode; }
 function pause() { if (G.multi) { if (G.multi.active && !G.multi.menu) G.multi.toggleMenu(); return; } if (!['play', 'intro', 'won', 'caught'].includes(G.mode)) return; if (G.mode === 'caught') return; G.was = G.mode; G.mode = 'pause'; keys.clear(); stick = look = null; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); show('paused'); $('resume').focus(); }
 function resume() { if (G.multi) { G.multi.close(true); A.start(); return; } if (G.mode !== 'pause') return; G.panel = null; G.mode = G.was; show(G.mode === 'intro' ? 'intro' : null); A.start(); lock(); hud(); }
 function say(t) { $('caption').textContent = t; $('caption').classList.toggle('on', !!t); G.caption = t ? 3.6 : 0; }
@@ -542,6 +543,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 addEventListener('resize', () => renderer && resize());
 $('view').addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); G.mode = 'load'; show('loading'); if (document.pointerLockElement) document.exitPointerLock(); $('loadText').textContent = 'The graphics stopped. Your best score is saved.'; $('crash').hidden = false; });
 $('crash').onclick = () => location.reload();
+$('version').textContent = 'Version ' + VERSION; // The changelog
+$('changeList').replaceChildren(...CHANGES.map(([v, day, notes]) => { const s = document.createElement('section'), h = document.createElement('h3'), ul = document.createElement('ul'); h.textContent = `Version ${v}, ${day}`; ul.append(...notes.map(n => { const li = document.createElement('li'); li.textContent = n; return li; })); s.append(h, ul); return s; }));
 
 /* ---------- Hunter mode ---------- */
 const multi = makeMulti({

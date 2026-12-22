@@ -63,6 +63,8 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 12px; } .two section { display: flex; flex-direction: column; align-items: center; } .two .small { margin: 4px 0; } .two .go { margin-top: auto; } #mpNote { min-height: 1.5em; color: var(--gold); }
   #lobby #lCode { font-size: 3.4rem; font-weight: 700; letter-spacing: .18em; text-indent: .18em; color: var(--gold); margin: 0; line-height: 1.1; -webkit-user-select: text; user-select: text; } #lPeople, #eList { list-style: none; padding: 0; margin: 16px auto; width: min(420px, 100%); } #lPeople li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgb(255 255 255 / .12); } #lPeople .picked { background: var(--gold); color: #201503; border-color: var(--gold); } #lPeople button:disabled { cursor: default; } #eList li { padding: 4px 0; }
   @media (max-width: 640px) { .two { grid-template-columns: 1fr; gap: 10px; } .two .go { margin-top: 10px; } .out #who { top: calc(max(10px, env(safe-area-inset-top)) + 76px); width: 92vw; } #hmap { top: calc(max(10px, env(safe-area-inset-top)) + 72px); max-width: 94vw; max-height: 22vh; } .multi #roster { top: calc(max(14px, env(safe-area-inset-top)) + 150px); } .hunter #roster, .out #roster { top: calc(max(14px, env(safe-area-inset-top)) + 108px); } }
+  .ver { flex-basis: 100%; background: none; border: 0; color: var(--soft); font-size: .85rem; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; } .ver:hover { color: var(--text); }
+  #changes > div { text-align: left; } #changes h3 { margin: 20px 0 6px; } #changes ul { margin: 0; padding-left: 1.2em; line-height: 1.5; } #changes li { margin: 3px 0; }
   #over { background: rgb(0 0 0 / .6); } #over .go { margin-top: 24px; }
   @media (max-height: 560px) { .paper { padding: 12px 18px; } #photo { max-width: 240px; } .ov p { margin: 8px auto; } }
 </style>
@@ -138,6 +140,7 @@
   <button class="pill" type="button" data-open="options">Settings</button>
   <button class="fs fsWide" type="button" hidden><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span id="fsText">Full screen</span></button>
   <button class="faster" type="button">Running slowly? Use faster graphics</button>
+  <button class="ver" id="version" type="button" data-open="changes"></button>
 </div>
 <div class="ov panel" id="options" hidden><div>
   <h2>Settings</h2>
@@ -146,6 +149,11 @@
   <div class="opts"><label>Look speed <input type="range" id="look" min="0.4" max="2.5" step="0.1"></label><label><input type="checkbox" id="invert"> Flip up and down</label><label class="thumbs"><input type="checkbox" id="swap"> Swap thumbs</label></div>
   <h3>Game</h3>
   <div class="opts"><label><input type="checkbox" id="scares"> Scares</label><label>Brightness <input type="range" id="bright" min="0.6" max="2.4" step="0.1"></label><label><input type="checkbox" id="high"> High graphics</label><button id="reload" type="button" hidden>Reload to apply</button></div>
+  <button class="go back" type="button">Done</button>
+</div></div>
+<div class="ov panel" id="changes" hidden><div>
+  <h2>What's new</h2>
+  <div id="changeList"></div>
   <button class="go back" type="button">Done</button>
 </div></div>
 <div class="ov panel" id="help" hidden><div>
