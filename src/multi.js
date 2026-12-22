@@ -172,18 +172,16 @@ export function makeMulti(X) { // X: what this needs from main.js
   /* ---------- The hunter ---------- */
   function pickView(cam, i, quiet) {
     const list = cam ? G.cams : G.guards; if (!list.length) return; i = (i + list.length) % list.length; view = { cam, i, s: 0 }; M.cam = cam ? G.cams[i] : null; tell({ k: 'view', view: cam ? 'cam' : 'guard', i });
-    if (!cam) { const g = G.guards[i]; view.s = latest()?.g[i]?.[6] ?? g.s; G.p.yaw = Math.atan2(-Math.cos(g.ang), -Math.sin(g.ang)); G.p.pitch = 0; } if (!quiet) A.click(); X.hud();
+    if (!cam) { const g = G.guards[i]; S.settle(Object.assign(G.p, { x: g.x, z: g.z, l: g.l, walk: 0 })); G.rec = [{ x: g.x, y: g.y, z: g.z, l: g.l }]; G.p.yaw = Math.atan2(-Math.cos(g.ang), -Math.sin(g.ang)); G.p.pitch = 0; } if (!quiet) A.click(); X.hud();
   }
   M.swap = () => { if (!M.hunter) return; if (view.cam && !G.guards.length) return X.say('There are no guards on the first night.'); view.cam ? pickView(false, view.lastGuard ?? M.lastGuard ?? 0) : pickView(true, M.lastCam ?? 0); };
   M.cycle = by => { if (M.hunter) pickView(view.cam, view.i + by); };
-  function drive() { // Walk the guard along its path. Forward is whichever way along it you are facing
+  function drive() { // Walk the guard anywhere, like a thief walks. The host checks every step
     const g = G.guards[view.i], row = latest()?.g[view.i]; if (!g || !row) return; M.lastGuard = view.i;
-    if (Math.abs(row[6] - view.s) > 1.5 || row[5] > 0) view.s = row[6];
-    const ang = Math.atan2(-Math.cos(G.p.yaw), -Math.sin(G.p.yaw)), w = M.menu || row[5] > 0 ? { x: 0, y: 0 } : X.wish(), a = S.at(g, view.s - .5), b = S.at(g, view.s + .5), along = (b.x - a.x) * Math.cos(ang) + (b.z - a.z) * Math.sin(ang);
-    if (Math.abs(along) > .25 || !view.way) view.way = along < 0 ? -1 : 1;
-    const sp = S.guardSpeed(G.night), was = view.s; view.s = Math.max(0, Math.min(g.len, view.s - w.y * view.way * sp * DT)); const moved = Math.abs(view.s - was), before = Math.floor(G.p.walk); G.walked += moved; G.p.walk += moved / .82; if (Math.floor(G.p.walk) !== before) A.step(null, false, .3);
-    G.p.speed = moved / DT; Object.assign(g, S.at(g, view.s), { s: view.s, ang, moving: moved > 0 ? sp : 0, stun: row[5] });
-    if (tick2 % 3 === 0) tell({ k: 'drive', i: view.i, s: view.s, ang });
+    if (row[5] > 0 || Math.hypot(row[0] - G.p.x, row[1] - G.p.z) > 2) S.settle(Object.assign(G.p, { x: row[0], z: row[1], l: row[2] })); // Stunned, or the host disagrees: go where the host says
+    const w = M.menu || row[5] > 0 ? { x: 0, y: 0, run: false } : { ...X.wish(), run: false }; X.move(w, M.blocks);
+    const ang = Math.atan2(-Math.cos(G.p.yaw), -Math.sin(G.p.yaw)); Object.assign(g, { x: G.p.x, y: G.p.y, z: G.p.z, l: G.p.l, ang, moving: G.p.speed > .3 ? S.WALK : 0, stun: row[5] });
+    if (tick2 % 3 === 0) tell({ k: 'drive', i: view.i, x: G.p.x, z: G.p.z, ang });
   }
   let tick2 = 0;
 
@@ -244,7 +242,7 @@ export function makeMulti(X) { // X: what this needs from main.js
     if (M.hunter) {
       if (view.cam) return G.guards.length ? (G.clock < 20 ? (touch ? 'Tap Guards to control a guard. Tap Next for another camera.' : `${K('smoke')} switches to your guards. ${K('goggles')} and ${K('next')} change camera.`) : '') : (touch ? 'Tap Next for another camera.' : `${K('goggles')} and ${K('next')} change camera.`);
       if (!looked) return 'Click the screen, then move the mouse to look around.'; const r = latest()?.t.find(t => t.m > 0); if (r) return `Keep your light on ${nameOf(r.id)}!`;
-      return G.clock < 25 ? (touch ? 'Walk along the route. Hold your light on a thief, or touch them, to catch them.' : `${K('forward')} and ${K('back')} walk along the route. Hold your light on a thief, or touch them, to catch them.`) : '';
+      return G.clock < 25 ? (touch ? 'Walk anywhere. Hold your light on a thief, or touch them, to catch them.' : `${K('forward')}, ${K('left')}, ${K('back')} and ${K('right')} walk anywhere. Hold your light on a thief, or touch them, to catch them.`) : '';
     }
     if (M.out) return M.watching ? (others.size > 1 ? (touch ? 'You are out until tomorrow night. Tap Next to watch someone else.' : `You are out until tomorrow night. ${K('next')} watches someone else.`) : 'You are out until tomorrow night.') : '';
     if (!looked) return 'Click the screen, then move the mouse to look around.'; if (G.meter > 0) return 'A flashlight is on you. Get out of the light!';

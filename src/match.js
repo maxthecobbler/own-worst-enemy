@@ -82,11 +82,11 @@ export class Match {
       else if (m.k === 'goggles' && t.goggles && t.reveal <= 0 && t.gogRest <= 0) { t.goggles--; t.reveal = GOGGLES_TIME; }
     } else if (id === this.hunter.id) {
       const h = this.hunter, list = m.view === 'cam' ? this.cams : this.guards;
-      if (m.k === 'view' && (m.view === 'cam' || m.view === 'guard') && Number.isInteger(m.i) && list[m.i]) { this.release(); h.view = m.view; h.i = m.i; h.goal = null; }
-      if (m.k === 'drive' && h.view === 'guard' && num(m.s) && num(m.ang) && m.i === h.i) { h.goal = m.s; h.ang = Math.atan2(Math.sin(m.ang), Math.cos(m.ang)); }
+      if (m.k === 'view' && (m.view === 'cam' || m.view === 'guard') && Number.isInteger(m.i) && list[m.i]) { this.release(); h.view = m.view; h.i = m.i; h.goal = null; if (h.view === 'guard') this.guards[h.i].check = null; }
+      if (m.k === 'drive' && h.view === 'guard' && [m.x, m.z, m.ang].every(num) && m.i === h.i) { h.goal = { x: m.x, z: m.z }; h.ang = Math.atan2(Math.sin(m.ang), Math.cos(m.ang)); }
     }
   }
-  release() { const g = this.hunter.view === 'guard' && this.guards[this.hunter.i]; if (g) g.wait = 0; }
+  release() { const g = this.hunter.view === 'guard' && this.guards[this.hunter.i]; if (g) { g.wait = 0; if (this.hunter.goal) S.backToRoute(g); } }
 
   smoke(t) {
     if (!t.smoke || t.smokeRest > 0) return; t.smoke--; t.smokeRest = SMOKE_REST; t.meter = 0;
@@ -95,12 +95,13 @@ export class Match {
     this.emit({ k: 'smoke', id: t.id, x: t.x, y: t.y, z: t.z, hit });
   }
 
-  drive(g, speed) { // The hunter's guard: only ever along its own route
+  drive(g) { // The hunter's guard goes wherever they walk it, a small step at a time so it can never pass through a wall
     const h = this.hunter; g.moving = 0; if (g.stun > 0) { g.stun -= DT; return; }
-    if (h.goal === null || h.goal === undefined) { return; }
-    const move = Math.max(-speed * 1.3 * DT, Math.min(speed * 1.3 * DT, Math.max(0, Math.min(g.len, h.goal)) - g.s));
-    if (Math.abs(move) > 1e-4) { g.s += move; g.dir = Math.sign(move); g.moving = speed; Object.assign(g, S.at(g, g.s)); }
-    g.ang = h.ang;
+    if (!h.goal) return; g.ang = h.ang;
+    const dx = h.goal.x - g.x, dz = h.goal.z - g.z, d = Math.hypot(dx, dz), step = Math.min(d, S.WALK * 1.3 * DT); if (step < 1e-4) return;
+    const q = S.settle({ x: g.x + dx / d * step, z: g.z + dz / d * step, l: g.l });
+    if (S.solid(q.l, Math.floor(q.x / T), Math.floor(q.z / T))) return;
+    Object.assign(g, q); g.moving = S.WALK;
   }
 
   step() {
@@ -109,7 +110,7 @@ export class Match {
     if (this.phase === 'between') { if ((this.timer -= DT) <= 0) this.night >= NIGHTS ? this.finish('') : this.startNight(); return; }
     if (this.phase !== 'play') return;
     const speed = S.guardSpeed(this.night), h = this.hunter; this.grace -= DT;
-    this.guards.forEach((g, i) => h.view === 'guard' && h.i === i ? this.drive(g, speed) : S.stepGuard(g, speed));
+    this.guards.forEach((g, i) => h.view === 'guard' && h.i === i ? this.drive(g) : S.stepGuard(g, speed));
     for (const c of this.cams) if (c.blind > 0) c.blind -= DT;
     for (const t of this.thieves) if (t.state === 'in') this.stepThief(t);
     if (this.phase === 'play' && this.thieves.every(t => t.state !== 'in')) this.endNight();

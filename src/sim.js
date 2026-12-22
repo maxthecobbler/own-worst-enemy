@@ -333,6 +333,12 @@ export function alertTo(g, p) {
   if (!g.trail.length) g.trail.push({ x: g.x, y: g.y, z: g.z, l: g.l });
   g.check = { stage: 'go', x: p.x, y: p.y, z: p.z, l: p.l, t: LOOK, base: 0, far: true, path: between(g, p) };
 }
+// The hunter has let go of a guard somewhere off its route: walk back to the nearest point of it, then carry on
+export function backToRoute(g) {
+  let best = 0, bd = Infinity; for (let i = 0; i < g.route.length; i += 2) { const q = g.route[i], d = dist(q, g) + (q.l === g.l ? 0 : 20); if (d < bd) { bd = d; best = i; } }
+  const home = g.route[best]; g.s = g.cum[best]; if (bd < .3) { Object.assign(g, at(g, g.s)); g.check = null; return; }
+  g.trail = [{ ...home }, ...between(g, home).reverse()]; g.check = { stage: 'back', x: g.x, y: g.y, z: g.z, l: g.l, t: 0, base: 0 };
+}
 function investigate(g, speed) { // Go to the noise, look left and right, walk back. Returns the direction to face.
   const c = g.check;
   if (c.stage === 'look') {
